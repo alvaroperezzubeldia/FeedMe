@@ -39,3 +39,12 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Git Workflow & Pull Requests
+
+- Never commit or push changes directly to `main`. All changes must go through a Pull Request targeting `main` (so CodeRabbit.ai and reviews run on every change).
+- Always create a new branch from an up-to-date `main` before committing changes:
+  - New features: `feature/<short-kebab-description>` (e.g. `feature/meal-export`)
+  - Bug fixes: `fix/<short-kebab-description>`
+  - Small/simple modifications, refactors, docs, or maintenance: `chore/<short-kebab-description>` or `refactor/<short-kebab-description>`
+- After committing and pushing the branch, open a Pull Request against `main` (e.g. via `gh pr create`) with a clear summary of the changes and verification steps.

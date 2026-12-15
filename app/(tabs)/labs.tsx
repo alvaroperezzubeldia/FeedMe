@@ -1,0 +1,859 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { Card } from '@/src/components/Card';
+import { useFeedMe } from '@/src/context/FeedMeContext';
+import { toDateKey } from '@/src/domain/dates';
+import { classifyBiomarker } from '@/src/domain/targetsEngine';
+import { extractBloodReportFromFile } from '@/src/services/ai/aiClient';
+import { readFileAsBase64, PreparedMedia } from '@/src/services/imagePrep';
+import { useAppTheme } from '@/src/theme/colors';
+import { LabReport } from '@/src/types/models';
+
+function parseOptionalNumber(raw: string): number | null {
+  const cleaned = raw.trim().replace(',', '.');
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export default function LabsScreen() {
+  const { palette } = useAppTheme();
+  const {
+    aiSettings,
+    labReports,
+    targets,
+    addLabReport,
+    removeLabReport,
+    updateTargets,
+    recalculateAutoTargets,
+  } = useFeedMe();
+
+  const [reportDate, setReportDate] = useState(() => toDateKey());
+  const [totalCholesterol, setTotalCholesterol] = useState('');
+  const [ldl, setLdl] = useState('');
+  const [hdl, setHdl] = useState('');
+  const [triglycerides, setTriglycerides] = useState('');
+  const [glucose, setGlucose] = useState('');
+  const [hba1c, setHba1c] = useState('');
+  const [vitaminD, setVitaminD] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const [extracting, setExtracting] = useState(false);
+  const [lastLabMedia, setLastLabMedia] = useState<PreparedMedia | null>(null);
+  const [extractError, setExtractError] = useState<string | null>(null);
+  const [savingReport, setSavingReport] = useState(false);
+
+  const [editingTargets, setEditingTargets] = useState(false);
+  const [tSatFat, setTSatFat] = useState(String(targets.maxSaturatedFatG));
+  const [tSugar, setTSugar] = useState(String(targets.maxSugarG));
+  const [tFiber, setTFiber] = useState(String(targets.minFiberG));
+  const [tVitD, setTVitD] = useState(String(targets.minVitaminDMcg));
+  const [tChol, setTChol] = useState(String(targets.maxCholesterolMg));
+  const [tSodium, setTSodium] = useState(String(targets.maxSodiumMg));
+  const [tCalories, setTCalories] = useState(String(targets.targetCalories));
+
+  useEffect(() => {
+    setTSatFat(String(targets.maxSaturatedFatG));
+    setTSugar(String(targets.maxSugarG));
+    setTFiber(String(targets.minFiberG));
+    setTVitD(String(targets.minVitaminDMcg));
+    setTChol(String(targets.maxCholesterolMg));
+    setTSodium(String(targets.maxSodiumMg));
+    setTCalories(String(targets.targetCalories));
+  }, [targets]);
+
+  const extractFromPrepared = async (prepared: PreparedMedia) => {
+    setExtracting(true);
+    setExtractError(null);
+    try {
+      const extracted = await extractBloodReportFromFile({
+        settings: aiSettings,
+        base64: prepared.base64,
+        mimeType: prepared.mimeType,
+      });
+
+      setReportDate(extracted.reportDate || toDateKey());
+      setTotalCholesterol(
+        extracted.totalCholesterol !== null ? String(extracted.totalCholesterol) : ''
+      );
+      setLdl(extracted.ldl !== null ? String(extracted.ldl) : '');
+      setHdl(extracted.hdl !== null ? String(extracted.hdl) : '');
+      setTriglycerides(extracted.triglycerides !== null ? String(extracted.triglycerides) : '');
+      setGlucose(extracted.glucose !== null ? String(extracted.glucose) : '');
+      setHba1c(extracted.hba1c !== null ? String(extracted.hba1c) : '');
+      setVitaminD(extracted.vitaminD !== null ? String(extracted.vitaminD) : '');
+      setNotes(extracted.notes || '');
+
+      Alert.alert(
+        'Datos extraídos',
+        'Revisa los valores en el formulario y pulsa "Guardar informe" para actualizar tus objetivos diarios.'
+      );
+    } catch (e) {
+      setExtractError(
+        e instanceof Error
+          ? e.message
+          : 'No se pudo leer el informe. Pulsa Reintentar o introdúcelo a mano.'
+      );
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  const runExtraction = async (uri: string, mimeType: string) => {
+    setExtracting(true);
+    setExtractError(null);
+    try {
+      const prepared = await readFileAsBase64(uri, mimeType);
+      setLastLabMedia(prepared);
+      await extractFromPrepared(prepared);
+    } catch (e) {
+      setExtractError(
+        e instanceof Error
+          ? e.message
+          : 'No se pudo preparar el archivo. Inténtalo de nuevo.'
+      );
+      setExtracting(false);
+    }
+  };
+
+  const handlePickCamera = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permiso denegado', 'Necesitamos acceso a la cámara para fotografiar la analítica.');
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+    if (!res.canceled && res.assets[0]) {
+      await runExtraction(res.assets[0].uri, res.assets[0].mimeType || 'image/jpeg');
+    }
+  };
+
+  const handlePickGallery = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permiso denegado', 'Necesitamos acceso a tu galería.');
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.9 });
+    if (!res.canceled && res.assets[0]) {
+      await runExtraction(res.assets[0].uri, res.assets[0].mimeType || 'image/jpeg');
+    }
+  };
+
+  const handlePickPdf = async () => {
+    const res = await DocumentPicker.getDocumentAsync({
+      type: ['application/pdf', 'image/*'],
+      copyToCacheDirectory: true,
+    });
+    if (!res.canceled && res.assets[0]) {
+      await runExtraction(res.assets[0].uri, res.assets[0].mimeType || 'application/pdf');
+    }
+  };
+
+  const handleSaveReport = async () => {
+    const parsed = {
+      reportDate: /^\d{4}-\d{2}-\d{2}$/.test(reportDate.trim()) ? reportDate.trim() : toDateKey(),
+      totalCholesterol: parseOptionalNumber(totalCholesterol),
+      ldl: parseOptionalNumber(ldl),
+      hdl: parseOptionalNumber(hdl),
+      triglycerides: parseOptionalNumber(triglycerides),
+      glucose: parseOptionalNumber(glucose),
+      hba1c: parseOptionalNumber(hba1c),
+      vitaminD: parseOptionalNumber(vitaminD),
+      notes: notes.trim(),
+    };
+
+    const hasAnyValue =
+      parsed.totalCholesterol !== null ||
+      parsed.ldl !== null ||
+      parsed.hdl !== null ||
+      parsed.triglycerides !== null ||
+      parsed.glucose !== null ||
+      parsed.hba1c !== null ||
+      parsed.vitaminD !== null;
+
+    if (!hasAnyValue) {
+      Alert.alert('Sin valores', 'Introduce al menos un parámetro de tu analítica antes de guardar.');
+      return;
+    }
+
+    setSavingReport(true);
+    try {
+      await addLabReport(parsed, true);
+      setTotalCholesterol('');
+      setLdl('');
+      setHdl('');
+      setTriglycerides('');
+      setGlucose('');
+      setHba1c('');
+      setVitaminD('');
+      setNotes('');
+      Alert.alert('Analítica guardada', 'Tus objetivos diarios se han actualizado según tus parámetros.');
+    } catch (e) {
+      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo guardar el informe.');
+    } finally {
+      setSavingReport(false);
+    }
+  };
+
+  const handleSaveManualTargets = async () => {
+    await updateTargets({
+      ...targets,
+      maxSaturatedFatG: parseOptionalNumber(tSatFat) ?? targets.maxSaturatedFatG,
+      maxSugarG: parseOptionalNumber(tSugar) ?? targets.maxSugarG,
+      minFiberG: parseOptionalNumber(tFiber) ?? targets.minFiberG,
+      minVitaminDMcg: parseOptionalNumber(tVitD) ?? targets.minVitaminDMcg,
+      maxCholesterolMg: parseOptionalNumber(tChol) ?? targets.maxCholesterolMg,
+      maxSodiumMg: parseOptionalNumber(tSodium) ?? targets.maxSodiumMg,
+      targetCalories: parseOptionalNumber(tCalories) ?? targets.targetCalories,
+      source: 'manual',
+      rationale: ['Objetivos ajustados manualmente por ti.'],
+    });
+    setEditingTargets(false);
+  };
+
+  const handleDeleteReport = (report: LabReport) => {
+    Alert.alert('Eliminar informe', `¿Eliminar el análisis del ${report.reportDate}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: () => removeLabReport(report.id),
+      },
+    ]);
+  };
+
+  const renderBiomarkerPill = (
+    label: string,
+    key: 'totalCholesterol' | 'ldl' | 'hdl' | 'triglycerides' | 'glucose' | 'hba1c' | 'vitaminD',
+    value: number | null,
+    unit: string
+  ) => {
+    if (value === null) return null;
+    const status = classifyBiomarker(key, value);
+    const colors =
+      status === 'optimal'
+        ? { bg: palette.greenSoft, fg: palette.green }
+        : status === 'borderline'
+        ? { bg: palette.amberSoft, fg: palette.amber }
+        : { bg: palette.redSoft, fg: palette.red };
+
+    return (
+      <View key={key} style={[styles.markerPill, { backgroundColor: colors.bg }]}>
+        <Text style={[styles.markerLabel, { color: colors.fg }]}>{label}</Text>
+        <Text style={[styles.markerValue, { color: colors.fg }]}>
+          {value} {unit}
+        </Text>
+      </View>
+    );
+  };
+
+  return (
+    <ScrollView
+      style={[styles.screen, { backgroundColor: palette.background }]}
+      contentContainerStyle={styles.content}>
+      <Card>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>
+          Importar informe de sangre con IA
+        </Text>
+        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
+          Haz una foto o sube el PDF de tu analítica. La IA rellenará los campos para que los
+          revises antes de guardar.
+        </Text>
+
+        {extracting ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color={palette.primary} />
+            <Text style={[styles.loadingText, { color: palette.primary }]}>
+              Extrayendo parámetros del informe...
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.importRow}>
+            <Pressable
+              onPress={handlePickCamera}
+              style={[styles.importBtn, { backgroundColor: palette.primarySoft }]}>
+              <Ionicons name="camera-outline" size={20} color={palette.primary} />
+              <Text style={[styles.importBtnText, { color: palette.primary }]}>Foto</Text>
+            </Pressable>
+            <Pressable
+              onPress={handlePickGallery}
+              style={[styles.importBtn, { backgroundColor: palette.primarySoft }]}>
+              <Ionicons name="images-outline" size={20} color={palette.primary} />
+              <Text style={[styles.importBtnText, { color: palette.primary }]}>Galería</Text>
+            </Pressable>
+            <Pressable
+              onPress={handlePickPdf}
+              style={[styles.importBtn, { backgroundColor: palette.primarySoft }]}>
+              <Ionicons name="document-text-outline" size={20} color={palette.primary} />
+              <Text style={[styles.importBtnText, { color: palette.primary }]}>PDF</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {extractError && !extracting && (
+          <View
+            style={{
+              marginTop: 12,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: palette.redSoft,
+            }}>
+            <Text style={{ color: palette.red, fontSize: 12.5, lineHeight: 18, marginBottom: 10 }}>
+              {extractError}
+            </Text>
+            {lastLabMedia && (
+              <Pressable
+                onPress={() => extractFromPrepared(lastLabMedia)}
+                style={[styles.primaryBtn, { backgroundColor: palette.primary, marginTop: 0 }]}>
+                <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+                  Reintentar lectura
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </Card>
+
+      <Card>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Parámetros de analítica</Text>
+
+        <View style={styles.gridRow}>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>Fecha (AAAA-MM-DD)</Text>
+            <TextInput
+              value={reportDate}
+              onChangeText={setReportDate}
+              placeholder="2026-12-10"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>
+              Colesterol total (mg/dL)
+            </Text>
+            <TextInput
+              value={totalCholesterol}
+              onChangeText={setTotalCholesterol}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 220"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.gridRow}>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>LDL (mg/dL)</Text>
+            <TextInput
+              value={ldl}
+              onChangeText={setLdl}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 145"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>HDL (mg/dL)</Text>
+            <TextInput
+              value={hdl}
+              onChangeText={setHdl}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 52"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.gridRow}>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>
+              Triglicéridos (mg/dL)
+            </Text>
+            <TextInput
+              value={triglycerides}
+              onChangeText={setTriglycerides}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 165"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>Glucosa (mg/dL)</Text>
+            <TextInput
+              value={glucose}
+              onChangeText={setGlucose}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 96"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.gridRow}>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>HbA1c (%)</Text>
+            <TextInput
+              value={hba1c}
+              onChangeText={setHba1c}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 5.5"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>
+              Vitamina D (ng/mL)
+            </Text>
+            <TextInput
+              value={vitaminD}
+              onChangeText={setVitaminD}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 18"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={{ marginBottom: 10 }}>
+          <Text style={[styles.label, { color: palette.textSecondary }]}>Notas</Text>
+          <TextInput
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Opcional (ej. vitamina D baja, control trimestral)"
+            placeholderTextColor={palette.textMuted}
+            style={[
+              styles.input,
+              {
+                color: palette.text,
+                borderColor: palette.border,
+                backgroundColor: palette.surfaceElevated,
+              },
+            ]}
+          />
+        </View>
+
+        <Pressable
+          onPress={handleSaveReport}
+          disabled={savingReport}
+          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}>
+          {savingReport ? (
+            <ActivityIndicator size="small" color={palette.primaryText} />
+          ) : (
+            <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+              Guardar informe y recalcular objetivos
+            </Text>
+          )}
+        </Pressable>
+      </Card>
+
+      <Card>
+        <View style={styles.titleRow}>
+          <Text style={[styles.sectionTitle, { color: palette.text, marginBottom: 0 }]}>
+            Tus objetivos diarios
+          </Text>
+          <Pressable onPress={() => setEditingTargets((prev) => !prev)}>
+            <Text style={[styles.linkText, { color: palette.primary }]}>
+              {editingTargets ? 'Cancelar' : 'Editar'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {!editingTargets ? (
+          <>
+            <View style={styles.targetGrid}>
+              <View style={[styles.targetTile, { backgroundColor: palette.surfaceElevated }]}>
+                <Text style={[styles.targetVal, { color: palette.text }]}>
+                  ≤ {targets.maxSaturatedFatG} g
+                </Text>
+                <Text style={[styles.targetLbl, { color: palette.textSecondary }]}>
+                  Grasas saturadas
+                </Text>
+              </View>
+              <View style={[styles.targetTile, { backgroundColor: palette.surfaceElevated }]}>
+                <Text style={[styles.targetVal, { color: palette.text }]}>
+                  ≤ {targets.maxSugarG} g
+                </Text>
+                <Text style={[styles.targetLbl, { color: palette.textSecondary }]}>Azúcares</Text>
+              </View>
+              <View style={[styles.targetTile, { backgroundColor: palette.surfaceElevated }]}>
+                <Text style={[styles.targetVal, { color: palette.text }]}>
+                  ≥ {targets.minFiberG} g
+                </Text>
+                <Text style={[styles.targetLbl, { color: palette.textSecondary }]}>Fibra</Text>
+              </View>
+              <View style={[styles.targetTile, { backgroundColor: palette.surfaceElevated }]}>
+                <Text style={[styles.targetVal, { color: palette.text }]}>
+                  ≤ {targets.maxCholesterolMg} mg
+                </Text>
+                <Text style={[styles.targetLbl, { color: palette.textSecondary }]}>Colesterol</Text>
+              </View>
+              <View style={[styles.targetTile, { backgroundColor: palette.surfaceElevated }]}>
+                <Text style={[styles.targetVal, { color: palette.text }]}>
+                  ≥ {targets.minVitaminDMcg} µg
+                </Text>
+                <Text style={[styles.targetLbl, { color: palette.textSecondary }]}>Vitamina D</Text>
+              </View>
+              <View style={[styles.targetTile, { backgroundColor: palette.surfaceElevated }]}>
+                <Text style={[styles.targetVal, { color: palette.text }]}>
+                  {targets.targetCalories} kcal
+                </Text>
+                <Text style={[styles.targetLbl, { color: palette.textSecondary }]}>Calorías</Text>
+              </View>
+            </View>
+
+            {targets.rationale.map((line, idx) => (
+              <Text key={idx} style={[styles.rationaleText, { color: palette.textSecondary }]}>
+                • {line}
+              </Text>
+            ))}
+
+            {targets.source === 'manual' && (
+              <Pressable onPress={recalculateAutoTargets} style={styles.recalcBtn}>
+                <Text style={[styles.linkText, { color: palette.primary }]}>
+                  Restaurar cálculo automático según analítica
+                </Text>
+              </Pressable>
+            )}
+          </>
+        ) : (
+          <View style={{ marginTop: 12 }}>
+            <View style={styles.gridRow}>
+              <View style={styles.gridItem}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  Máx. grasas sat. (g)
+                </Text>
+                <TextInput
+                  value={tSatFat}
+                  onChangeText={setTSatFat}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.text,
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceElevated,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.gridItem}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  Máx. azúcares (g)
+                </Text>
+                <TextInput
+                  value={tSugar}
+                  onChangeText={setTSugar}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.text,
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceElevated,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+            <View style={styles.gridRow}>
+              <View style={styles.gridItem}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  Mín. fibra (g)
+                </Text>
+                <TextInput
+                  value={tFiber}
+                  onChangeText={setTFiber}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.text,
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceElevated,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.gridItem}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  Máx. colesterol (mg)
+                </Text>
+                <TextInput
+                  value={tChol}
+                  onChangeText={setTChol}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.text,
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceElevated,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+            <View style={styles.gridRow}>
+              <View style={styles.gridItem}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  Máx. sodio (mg)
+                </Text>
+                <TextInput
+                  value={tSodium}
+                  onChangeText={setTSodium}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.text,
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceElevated,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.gridItem}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  Calorías objetivo
+                </Text>
+                <TextInput
+                  value={tCalories}
+                  onChangeText={setTCalories}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.text,
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceElevated,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+            <View style={{ marginBottom: 10 }}>
+              <Text style={[styles.label, { color: palette.textSecondary }]}>
+                Mín. Vitamina D (µg/día)
+              </Text>
+              <TextInput
+                value={tVitD}
+                onChangeText={setTVitD}
+                keyboardType="decimal-pad"
+                style={[
+                  styles.input,
+                  {
+                    color: palette.text,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceElevated,
+                  },
+                ]}
+              />
+            </View>
+            <Pressable
+              onPress={handleSaveManualTargets}
+              style={[styles.primaryBtn, { backgroundColor: palette.primary }]}>
+              <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+                Guardar objetivos manuales
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </Card>
+
+      {labReports.length > 0 && (
+        <Card>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            Historial de analíticas ({labReports.length})
+          </Text>
+          {labReports.map((report) => (
+            <View
+              key={report.id}
+              style={[styles.historyItem, { borderTopColor: palette.border }]}>
+              <View style={styles.titleRow}>
+                <Text style={[styles.historyDate, { color: palette.text }]}>
+                  {report.reportDate}
+                </Text>
+                <Pressable onPress={() => handleDeleteReport(report)}>
+                  <Ionicons name="trash-outline" size={18} color={palette.textMuted} />
+                </Pressable>
+              </View>
+              <View style={styles.pillsWrap}>
+                {renderBiomarkerPill('Col. Total', 'totalCholesterol', report.totalCholesterol, 'mg/dL')}
+                {renderBiomarkerPill('LDL', 'ldl', report.ldl, 'mg/dL')}
+                {renderBiomarkerPill('HDL', 'hdl', report.hdl, 'mg/dL')}
+                {renderBiomarkerPill('Triglic.', 'triglycerides', report.triglycerides, 'mg/dL')}
+                {renderBiomarkerPill('Glucosa', 'glucose', report.glucose, 'mg/dL')}
+                {renderBiomarkerPill('HbA1c', 'hba1c', report.hba1c, '%')}
+                {renderBiomarkerPill('Vit. D', 'vitaminD', report.vitaminD, 'ng/mL')}
+              </View>
+              {!!report.notes && (
+                <Text style={[styles.notesText, { color: palette.textSecondary }]}>
+                  {report.notes}
+                </Text>
+              )}
+            </View>
+          ))}
+        </Card>
+      )}
+
+      <Text style={[styles.disclaimer, { color: palette.textMuted }]}>
+        Aviso: los objetivos diarios son orientativos para apoyar tu control de lípidos y no
+        sustituyen la valoración ni el tratamiento pautado por tu médico.
+      </Text>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { padding: 16, paddingBottom: 36 },
+  sectionTitle: { fontSize: 17, fontWeight: '700', marginBottom: 6 },
+  helperText: { fontSize: 13, lineHeight: 19, marginBottom: 14 },
+  importRow: { flexDirection: 'row', gap: 10 },
+  importBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  importBtnText: { fontSize: 14, fontWeight: '700' },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  loadingText: { fontSize: 14, fontWeight: '600' },
+  gridRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  gridItem: { flex: 1 },
+  label: { fontSize: 12.5, fontWeight: '600', marginBottom: 5 },
+  input: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    fontSize: 14,
+  },
+  primaryBtn: {
+    marginTop: 6,
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  primaryBtnText: { fontSize: 14, fontWeight: '700' },
+  titleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  linkText: { fontSize: 13.5, fontWeight: '700' },
+  targetGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  targetTile: {
+    width: '48%',
+    borderRadius: 12,
+    padding: 12,
+  },
+  targetVal: { fontSize: 18, fontWeight: '800' },
+  targetLbl: { fontSize: 12, marginTop: 2 },
+  rationaleText: { fontSize: 12.5, lineHeight: 18, marginBottom: 4 },
+  recalcBtn: { marginTop: 8 },
+  historyItem: {
+    borderTopWidth: 1,
+    paddingTop: 12,
+    marginTop: 12,
+  },
+  historyDate: { fontSize: 14, fontWeight: '700' },
+  pillsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  markerPill: {
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  markerLabel: { fontSize: 10.5, fontWeight: '700' },
+  markerValue: { fontSize: 12.5, fontWeight: '800' },
+  notesText: { fontSize: 12.5, marginTop: 6 },
+  disclaimer: { fontSize: 11.5, lineHeight: 17, textAlign: 'center', marginTop: 4 },
+});

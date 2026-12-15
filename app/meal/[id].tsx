@@ -1,0 +1,211 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import { Card } from '@/src/components/Card';
+import { VerdictBadge } from '@/src/components/VerdictBadge';
+import { useFeedMe } from '@/src/context/FeedMeContext';
+import { getMealById } from '@/src/db/repository';
+import { formatTimeSpanish } from '@/src/domain/dates';
+import { useAppTheme } from '@/src/theme/colors';
+import { MealLog } from '@/src/types/models';
+
+export default function MealDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { palette } = useAppTheme();
+  const { removeMeal } = useFeedMe();
+
+  const [meal, setMeal] = useState<MealLog | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) {
+      setLoading(false);
+      return;
+    }
+    getMealById(numericId)
+      .then(setMeal)
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  const handleDelete = () => {
+    if (!meal) return;
+    Alert.alert('Eliminar comida', `¿Eliminar "${meal.name}" del diario?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: async () => {
+          await removeMeal(meal.id);
+          router.back();
+        },
+      },
+    ]);
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.center, { backgroundColor: palette.background }]}>
+        <ActivityIndicator size="large" color={palette.primary} />
+      </View>
+    );
+  }
+
+  if (!meal) {
+    return (
+      <View style={[styles.center, { backgroundColor: palette.background }]}>
+        <Text style={{ color: palette.textSecondary }}>Comida no encontrada.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={[styles.screen, { backgroundColor: palette.background }]}
+      contentContainerStyle={styles.content}>
+      {meal.imageUri && (
+        <Card style={{ padding: 10 }}>
+          <Image source={{ uri: meal.imageUri }} style={styles.image} resizeMode="cover" />
+        </Card>
+      )}
+
+      <Card>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.title, { color: palette.text }]}>{meal.name}</Text>
+            <Text style={[styles.meta, { color: palette.textMuted }]}>
+              {meal.dateKey} · {formatTimeSpanish(meal.loggedAt)} ·{' '}
+              {meal.kind === 'label'
+                ? 'Etiqueta nutricional'
+                : meal.kind === 'text'
+                ? 'Descripción escrita'
+                : 'Plato elaborado'}
+            </Text>
+            <Text style={[styles.meta, { color: palette.textSecondary }]}>
+              Ración: {meal.servingDescription}
+            </Text>
+          </View>
+          <VerdictBadge verdict={meal.verdict} />
+        </View>
+
+        <Text style={[styles.reason, { color: palette.text }]}>{meal.verdictReason}</Text>
+
+        <View style={[styles.tipBox, { backgroundColor: palette.primarySoft }]}>
+          <Ionicons name="bulb-outline" size={18} color={palette.primary} />
+          <Text style={[styles.tipText, { color: palette.primary }]}>{meal.recommendation}</Text>
+        </View>
+
+        <View style={styles.grid}>
+          {[
+            ['Grasas saturadas', `${meal.nutrients.saturatedFatG} g`],
+            ['Azúc. añadidos', `${meal.nutrients.addedSugarG ?? 0} g`],
+            ['Azúc. naturales', `${meal.nutrients.naturalSugarG ?? 0} g`],
+            ['Fibra', `${meal.nutrients.fiberG} g`],
+            ['Vitamina D', `${meal.nutrients.vitaminDMcg} µg`],
+            ['Calorías', `${meal.nutrients.calories} kcal`],
+            ['Grasas totales', `${meal.nutrients.totalFatG} g`],
+            ['Colesterol', `${meal.nutrients.cholesterolMg} mg`],
+            ['Proteínas', `${meal.nutrients.proteinG} g`],
+          ].map(([label, value]) => (
+            <View
+              key={label}
+              style={[styles.cell, { backgroundColor: palette.surfaceElevated }]}>
+              <Text style={[styles.cellLabel, { color: palette.textMuted }]}>{label}</Text>
+              <Text style={[styles.cellVal, { color: palette.text }]}>{value}</Text>
+            </View>
+          ))}
+        </View>
+
+        {meal.warnings.length > 0 && (
+          <View style={[styles.warningBox, { backgroundColor: palette.amberSoft }]}>
+            {meal.warnings.map((w, i) => (
+              <Text key={i} style={[styles.warningText, { color: palette.amber }]}>
+                • {w}
+              </Text>
+            ))}
+          </View>
+        )}
+
+        {meal.ingredients.length > 0 && (
+          <View style={{ marginTop: 12 }}>
+            <Text style={[styles.subTitle, { color: palette.text }]}>Ingredientes</Text>
+            <Text style={[styles.ingredients, { color: palette.textSecondary }]}>
+              {meal.ingredients.join(', ')}
+            </Text>
+          </View>
+        )}
+
+        <Pressable
+          onPress={handleDelete}
+          style={[styles.deleteBtn, { borderColor: palette.red }]}>
+          <Ionicons name="trash-outline" size={18} color={palette.red} />
+          <Text style={[styles.deleteText, { color: palette.red }]}>Eliminar registro</Text>
+        </Pressable>
+      </Card>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { padding: 16, paddingBottom: 36 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  image: { width: '100%', height: 220, borderRadius: 12 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 12,
+  },
+  title: { fontSize: 20, fontWeight: '800' },
+  meta: { fontSize: 12.5, marginTop: 2 },
+  reason: { fontSize: 14, lineHeight: 20, marginBottom: 12 },
+  tipBox: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  tipText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  cell: {
+    width: '31%',
+    borderRadius: 10,
+    padding: 10,
+  },
+  cellLabel: { fontSize: 11 },
+  cellVal: { fontSize: 14.5, fontWeight: '800', marginTop: 2 },
+  warningBox: { borderRadius: 12, padding: 12, gap: 4 },
+  warningText: { fontSize: 12.5, fontWeight: '600' },
+  subTitle: { fontSize: 14, fontWeight: '700', marginBottom: 4 },
+  ingredients: { fontSize: 13, lineHeight: 19 },
+  deleteBtn: {
+    marginTop: 18,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  deleteText: { fontSize: 14, fontWeight: '700' },
+});
