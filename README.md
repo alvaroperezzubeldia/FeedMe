@@ -94,7 +94,7 @@ La aplicación funciona bajo el modelo **Bring Your Own Key (BYOK)**: tu disposi
 > **Al utilizar planes o modelos gratuitos** (como el Free Tier de Google AI Studio o los modelos `:free` / `openrouter/free` en OpenRouter), **debe asumirse que los proveedores pueden registrar y utilizar los datos enviados (fotos de comidas, etiquetas, texto o informes de analíticas) para mejorar y entrenar sus modelos**, conforme a las condiciones de servicio de sus capas gratuitas.
 >
 > **Recomendaciones de privacidad:**
-> - Si no deseas enviar un informe médico completo a un modelo gratuito, **introduce los valores de tu analítica manualmente** en la pestaña **Analítica** (ese flujo no envía ningún archivo a la IA) o anonimiza/recorta antes tus datos personales identificativos.
+> - Si no deseas enviar un informe médico completo a un modelo gratuito, **introduce los valores de tu analítica manualmente** en la pestaña **Analítica** o anonimiza/recorta antes tus datos personales identificativos. Ten en cuenta que, aunque la entrada manual no envía ningún archivo a la IA, los valores numéricos de tu última analítica guardada sí se incluyen como contexto en cada análisis de comidas y consulta al asesor.
 > - Si necesitas garantías de no entrenamiento sobre tus prompts e imágenes, configura una cuenta o plan de pago en el proveedor con políticas de retención cero / no entrenamiento activadas.
 
 ---
