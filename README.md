@@ -143,7 +143,7 @@ FeedMe/
 
 ### Requisitos
 
-- Node.js 20+ y `npm`
+- Node.js (`^22.13.0`, `^24.3.0` o `>=26.0.0`) y `npm`
 - Dispositivo móvil con Expo Go o entorno nativo para Development Build (iOS / Android)
 - Una API Key propia de [Google AI Studio (Gemini)](https://aistudio.google.com/apikey) o de [OpenRouter](https://openrouter.ai/keys)
 
