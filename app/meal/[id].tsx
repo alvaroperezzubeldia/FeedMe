@@ -17,17 +17,19 @@ import { VerdictBadge } from '@/src/components/VerdictBadge';
 import { useFeedMe } from '@/src/context/FeedMeContext';
 import { getMealById } from '@/src/db/repository';
 import { formatTimeSpanish, toDateKey } from '@/src/domain/dates';
+import { evaluateMealImpact } from '@/src/domain/nutritionScoring';
 import { useAppTheme } from '@/src/theme/colors';
-import { MealLog } from '@/src/types/models';
+import { MealLog, TrafficLight } from '@/src/types/models';
 
 export default function MealDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { palette } = useAppTheme();
-  const { addMeal, removeMeal, saveProduct, setSelectedDate } = useFeedMe();
+  const { addMeal, removeMeal, saveProduct, setSelectedDate, targets, todayTotals } = useFeedMe();
 
   const [meal, setMeal] = useState<MealLog | null>(null);
   const [loading, setLoading] = useState(true);
   const [repeating, setRepeating] = useState(false);
+  const [savingToLibrary, setSavingToLibrary] = useState(false);
   const [savedToLibrary, setSavedToLibrary] = useState(false);
 
   useEffect(() => {
@@ -42,10 +44,21 @@ export default function MealDetailScreen() {
   }, [id]);
 
   const handleRepeatToday = async () => {
-    if (!meal) return;
+    if (!meal || repeating) return;
     setRepeating(true);
     try {
       const todayKey = toDateKey();
+      const impact = evaluateMealImpact(meal.nutrients, targets, todayTotals);
+      const order: Record<TrafficLight, number> = { green: 0, amber: 1, red: 2 };
+      const evaluatedVerdict: TrafficLight =
+        order[impact.verdict] > order[meal.verdict] ? impact.verdict : meal.verdict;
+      const nonLimitWarnings = meal.warnings.filter(
+        (w) => !w.includes('límite diario') && !w.includes('del límite')
+      );
+      const warnings = [...nonLimitWarnings, ...impact.flags].filter(
+        (v, idx, arr) => arr.indexOf(v) === idx
+      );
+
       await addMeal({
         loggedAt: new Date().toISOString(),
         dateKey: todayKey,
@@ -57,11 +70,11 @@ export default function MealDetailScreen() {
         servingMultiplier: meal.servingMultiplier,
         consumedGrams: meal.consumedGrams,
         nutrients: meal.nutrients,
-        verdict: meal.verdict,
+        verdict: evaluatedVerdict,
         verdictReason: meal.verdictReason,
         recommendation: meal.recommendation,
         ingredients: meal.ingredients,
-        warnings: meal.warnings,
+        warnings,
       });
       setSelectedDate(todayKey);
       Alert.alert('Añadido a Hoy', `"${meal.name}" se ha incorporado al día de hoy.`, [
@@ -75,27 +88,46 @@ export default function MealDetailScreen() {
   };
 
   const handleBookmark = async () => {
-    if (!meal) return;
-    await saveProduct({
-      name: meal.name,
-      brand: meal.brand,
-      kind: meal.kind,
-      servingDescription: meal.servingDescription,
-      servingGrams: meal.consumedGrams,
-      nutrientsPerServing: meal.nutrients,
-      nutrientsPer100g: null,
-      verdict: meal.verdict,
-      verdictReason: meal.verdictReason,
-      cholesterolEffect: 'neutral',
-      cholesterolNote: meal.verdictReason,
-      recommendation: meal.recommendation,
-      imageUri: meal.imageUri,
-    });
-    setSavedToLibrary(true);
-    Alert.alert(
-      'Guardado en Mis productos',
-      `"${meal.name}" ya está disponible en Escanear → Guardados.`
-    );
+    if (!meal || savingToLibrary || savedToLibrary) return;
+    setSavingToLibrary(true);
+    try {
+      const multiplier =
+        Number.isFinite(meal.servingMultiplier) && meal.servingMultiplier > 0
+          ? meal.servingMultiplier
+          : 1;
+      const servingGrams =
+        meal.consumedGrams !== null
+          ? Math.round(meal.consumedGrams * multiplier * 10) / 10
+          : null;
+
+      await saveProduct({
+        name: meal.name,
+        brand: meal.brand,
+        kind: meal.kind,
+        servingDescription: meal.servingDescription,
+        servingGrams,
+        nutrientsPerServing: meal.nutrients,
+        nutrientsPer100g: null,
+        verdict: meal.verdict,
+        verdictReason: meal.verdictReason,
+        cholesterolEffect: 'unknown',
+        cholesterolNote: '',
+        recommendation: meal.recommendation,
+        imageUri: meal.imageUri,
+      });
+      setSavedToLibrary(true);
+      Alert.alert(
+        'Guardado en Mis productos',
+        `"${meal.name}" ya está disponible en Escanear → Guardados.`
+      );
+    } catch (e) {
+      Alert.alert(
+        'Error',
+        e instanceof Error ? e.message : 'No se pudo guardar en Mis productos.'
+      );
+    } finally {
+      setSavingToLibrary(false);
+    }
   };
 
   const handleDelete = () => {
@@ -224,7 +256,7 @@ export default function MealDetailScreen() {
 
           <Pressable
             onPress={handleBookmark}
-            disabled={savedToLibrary}
+            disabled={savingToLibrary || savedToLibrary}
             style={[
               styles.bookmarkBtn,
               {
@@ -232,18 +264,24 @@ export default function MealDetailScreen() {
                 backgroundColor: savedToLibrary ? palette.greenSoft : palette.surfaceElevated,
               },
             ]}>
-            <Ionicons
-              name={savedToLibrary ? 'bookmark' : 'bookmark-outline'}
-              size={17}
-              color={savedToLibrary ? palette.green : palette.primary}
-            />
-            <Text
-              style={[
-                styles.bookmarkText,
-                { color: savedToLibrary ? palette.green : palette.primary },
-              ]}>
-              {savedToLibrary ? 'Guardado en Mis productos' : 'Guardar en Mis productos'}
-            </Text>
+            {savingToLibrary ? (
+              <ActivityIndicator size="small" color={palette.primary} />
+            ) : (
+              <>
+                <Ionicons
+                  name={savedToLibrary ? 'bookmark' : 'bookmark-outline'}
+                  size={17}
+                  color={savedToLibrary ? palette.green : palette.primary}
+                />
+                <Text
+                  style={[
+                    styles.bookmarkText,
+                    { color: savedToLibrary ? palette.green : palette.primary },
+                  ]}>
+                  {savedToLibrary ? 'Guardado en Mis productos' : 'Guardar en Mis productos'}
+                </Text>
+              </>
+            )}
           </Pressable>
 
           <Pressable

@@ -192,7 +192,11 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   const addMeal = useCallback(
     async (input: MealLogInput) => {
       const saved = await insertMealLog(input);
-      await loadMeals(selectedDate);
+      try {
+        await loadMeals(selectedDate);
+      } catch {
+        // La escritura ya se completó; evitamos rechazar para no provocar duplicados al reintentar
+      }
       return saved;
     },
     [loadMeals, selectedDate]
@@ -208,8 +212,12 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
 
   const saveProduct = useCallback(async (input: SavedFoodInput) => {
     const saved = await insertSavedFood(input);
-    const all = await listSavedFoods();
-    setSavedFoods(all);
+    try {
+      const all = await listSavedFoods();
+      setSavedFoods(all);
+    } catch {
+      setSavedFoods((prev) => [saved, ...prev]);
+    }
     return saved;
   }, []);
 

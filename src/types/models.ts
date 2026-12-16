@@ -40,7 +40,7 @@ export type FoodScanMode = 'auto' | 'dish' | 'label';
 export type FoodImageKind = 'dish' | 'label' | 'text';
 export type TrafficLight = 'green' | 'amber' | 'red';
 export type ConfidenceLevel = 'high' | 'medium' | 'low';
-export type CholesterolEffect = 'helps_lower' | 'neutral' | 'may_raise';
+export type CholesterolEffect = 'helps_lower' | 'neutral' | 'may_raise' | 'unknown';
 
 export interface NutritionFacts {
   calories: number;
