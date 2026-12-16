@@ -6,6 +6,30 @@ export interface AISettings {
   openRouterModel: string;
 }
 
+export type BiologicalSex = 'male' | 'female';
+
+export interface UserProfile {
+  weightKg: number | null;
+  heightCm: number | null;
+  sex: BiologicalSex | null;
+  age: number | null;
+}
+
+export const EMPTY_USER_PROFILE: UserProfile = {
+  weightKg: null,
+  heightCm: null,
+  sex: null,
+  age: null,
+};
+
+export interface ExtraLabMarker {
+  name: string;
+  value: number;
+  unit: string;
+  status: 'low' | 'normal' | 'high';
+  dietaryNote: string;
+}
+
 export interface LabReport {
   id: number;
   reportDate: string; // YYYY-MM-DD
@@ -16,6 +40,7 @@ export interface LabReport {
   glucose: number | null; // mg/dL
   hba1c: number | null; // %
   vitaminD: number | null; // ng/mL (25-OH Vitamina D)
+  extraMarkers: ExtraLabMarker[];
   notes: string;
   createdAt: string;
 }

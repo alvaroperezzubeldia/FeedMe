@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -21,6 +21,7 @@ import {
   shiftDateKey,
   toDateKey,
 } from '@/src/domain/dates';
+import { getClinicalFocus } from '@/src/domain/targetsEngine';
 import { useAppTheme } from '@/src/theme/colors';
 
 export default function TodayDashboardScreen() {
@@ -29,11 +30,18 @@ export default function TodayDashboardScreen() {
     ready,
     selectedDate,
     setSelectedDate,
+    userProfile,
     latestLabReport,
     targets,
     mealsForSelectedDate,
     totalsForSelectedDate,
   } = useFeedMe();
+
+  const [showAllNutrients, setShowAllNutrients] = useState(false);
+  const focus = useMemo(
+    () => getClinicalFocus(latestLabReport, userProfile),
+    [latestLabReport, userProfile]
+  );
 
   const isToday = selectedDate === toDateKey();
 
@@ -140,11 +148,35 @@ export default function TodayDashboardScreen() {
         </Pressable>
       )}
 
-      {/* Resumen nutricional diario */}
+      {/* Resumen nutricional diario adaptado a tu analítica */}
       <Card>
         <Text style={[styles.sectionTitle, { color: palette.text }]}>
-          Control diario de colesterol y azúcares
+          Control diario según tu analítica
         </Text>
+
+        {focus.priorities.length > 0 && (
+          <View style={styles.focusWrap}>
+            {focus.priorities.map((item) => (
+              <View
+                key={item.id}
+                style={[
+                  styles.focusChip,
+                  {
+                    backgroundColor:
+                      item.severity === 'high' ? palette.redSoft : palette.amberSoft,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    styles.focusChipText,
+                    { color: item.severity === 'high' ? palette.red : palette.amber },
+                  ]}>
+                  {item.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
 
         <NutrientBar
           label="Grasas saturadas"
@@ -163,15 +195,6 @@ export default function TodayDashboardScreen() {
           infoText="Azúcar de mesa, bollería, galletas, refrescos, zumos, miel y salsas. Son los que cuentan contra tu límite estricto (OMS/AHA) porque elevan triglicéridos y glucosa."
         />
         <NutrientBar
-          label="Azúcares naturales"
-          current={totalsForSelectedDate.naturalSugarG}
-          target={45}
-          unit="g"
-          mode="info"
-          tone="blue"
-          infoText="Presentes de forma natural en fruta entera (como un plátano o manzana), verduras y lácteos naturales sin azúcar. Vienen acompañados de fibra y no cuentan contra el límite estricto de azúcares añadidos."
-        />
-        <NutrientBar
           label="Fibra (ayuda a bajar LDL)"
           current={totalsForSelectedDate.fiberG}
           target={targets.minFiberG}
@@ -179,23 +202,42 @@ export default function TodayDashboardScreen() {
           mode="min"
           infoText="Sobre todo la fibra soluble (avena, legumbres, manzana, frutos secos). Ayuda activamente a reducir la absorción de colesterol LDL en el intestino."
         />
-        <NutrientBar
-          label="Vitamina D"
-          current={totalsForSelectedDate.vitaminDMcg}
-          target={targets.minVitaminDMcg}
-          unit="µg"
-          mode="min"
-          tone="lavender"
-          infoText="Clave para huesos y defensas. Como está baja en tu analítica, suma microgramos (µg) con pescado azul (salmón, caballa, sardinas), huevos o lácteos enriquecidos."
-        />
-        <NutrientBar
-          label="Colesterol dietético"
-          current={totalsForSelectedDate.cholesterolMg}
-          target={targets.maxCholesterolMg}
-          unit="mg"
-          mode="max"
-          infoText="Es el colesterol que contienen directamente los alimentos de origen animal (yema de huevo, marisco, vísceras, lácteos enteros). Influye menos que las grasas saturadas, pero conviene moderarlo si tu LDL está alto."
-        />
+
+        {focus.highlightCholesterol && (
+          <NutrientBar
+            label="Colesterol dietético"
+            current={totalsForSelectedDate.cholesterolMg}
+            target={targets.maxCholesterolMg}
+            unit="mg"
+            mode="max"
+            infoText="Es el colesterol que contienen directamente los alimentos de origen animal (yema de huevo, marisco, vísceras, lácteos enteros). Influye menos que las grasas saturadas, pero conviene moderarlo si tu LDL está alto."
+          />
+        )}
+
+        {focus.highlightVitaminD && (
+          <NutrientBar
+            label="Vitamina D"
+            current={totalsForSelectedDate.vitaminDMcg}
+            target={targets.minVitaminDMcg}
+            unit="µg"
+            mode="min"
+            tone="lavender"
+            infoText="Clave para huesos y defensas. Como está baja en tu analítica, suma microgramos (µg) con pescado azul (salmón, caballa, sardinas), huevos o lácteos enriquecidos."
+          />
+        )}
+
+        {focus.highlightNaturalSugar && (
+          <NutrientBar
+            label="Azúcares naturales"
+            current={totalsForSelectedDate.naturalSugarG}
+            target={45}
+            unit="g"
+            mode="info"
+            tone="blue"
+            infoText="Presentes de forma natural en fruta entera, verduras y lácteos sin azúcar. Se muestran como referencia porque tus triglicéridos o glucosa requieren vigilancia."
+          />
+        )}
+
         <NutrientBar
           label="Calorías"
           current={totalsForSelectedDate.calories}
@@ -203,8 +245,64 @@ export default function TodayDashboardScreen() {
           unit="kcal"
           mode="max"
           tone="peach"
-          infoText="Energía total estimada de las comidas registradas hoy como referencia orientativa de equilibrio diario."
+          infoText="Energía total estimada de las comidas registradas hoy, calibrada según tu perfil físico (peso, altura y sexo) si lo has rellenado en Analítica."
         />
+
+        {(!focus.highlightCholesterol || !focus.highlightVitaminD || !focus.highlightNaturalSugar) && (
+          <>
+            <Pressable
+              onPress={() => setShowAllNutrients((prev) => !prev)}
+              style={styles.toggleSecondaryBtn}>
+              <Text style={[styles.toggleSecondaryText, { color: palette.primary }]}>
+                {showAllNutrients
+                  ? 'Ocultar nutrientes secundarios'
+                  : 'Ver otros nutrientes (no prioritarios en tu analítica)'}
+              </Text>
+              <Ionicons
+                name={showAllNutrients ? 'chevron-up' : 'chevron-down'}
+                size={15}
+                color={palette.primary}
+              />
+            </Pressable>
+
+            {showAllNutrients && (
+              <View style={{ marginTop: 8 }}>
+                {!focus.highlightCholesterol && (
+                  <NutrientBar
+                    label="Colesterol dietético"
+                    current={totalsForSelectedDate.cholesterolMg}
+                    target={targets.maxCholesterolMg}
+                    unit="mg"
+                    mode="max"
+                    infoText="Colesterol contenido directamente en alimentos de origen animal."
+                  />
+                )}
+                {!focus.highlightVitaminD && (
+                  <NutrientBar
+                    label="Vitamina D"
+                    current={totalsForSelectedDate.vitaminDMcg}
+                    target={targets.minVitaminDMcg}
+                    unit="µg"
+                    mode="min"
+                    tone="lavender"
+                    infoText="Microgramos (µg) de vitamina D estimados hoy (tu nivel en analítica no está marcado como bajo)."
+                  />
+                )}
+                {!focus.highlightNaturalSugar && (
+                  <NutrientBar
+                    label="Azúcares naturales"
+                    current={totalsForSelectedDate.naturalSugarG}
+                    target={45}
+                    unit="g"
+                    mode="info"
+                    tone="blue"
+                    infoText="Presentes de forma natural en fruta entera, verduras y lácteos sin azúcar. No cuentan contra tu límite estricto de azúcares añadidos."
+                  />
+                )}
+              </View>
+            )}
+          </>
+        )}
 
         <Pressable
           onPress={() => router.push('/(tabs)/scan')}
@@ -325,6 +423,18 @@ const styles = StyleSheet.create({
   labBannerTitle: { fontSize: 14, fontWeight: '700' },
   labBannerSub: { fontSize: 12.5, marginTop: 2 },
   sectionTitle: { fontSize: 16.5, fontWeight: '700', marginBottom: 12 },
+  focusWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 },
+  focusChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  focusChipText: { fontSize: 11.5, fontWeight: '700' },
+  toggleSecondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 6,
+    marginBottom: 4,
+  },
+  toggleSecondaryText: { fontSize: 12.5, fontWeight: '700' },
   scanCta: {
     marginTop: 6,
     borderRadius: 12,

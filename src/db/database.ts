@@ -29,6 +29,7 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
       glucose REAL,
       hba1c REAL,
       vitamin_d REAL,
+      extra_markers_json TEXT NOT NULL DEFAULT '[]',
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
@@ -108,6 +109,13 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   try {
     await db.execAsync(
       `ALTER TABLE daily_targets ADD COLUMN min_vitamin_d_mcg REAL NOT NULL DEFAULT 15;`
+    );
+  } catch {
+    // la columna ya existe
+  }
+  try {
+    await db.execAsync(
+      `ALTER TABLE lab_reports ADD COLUMN extra_markers_json TEXT NOT NULL DEFAULT '[]';`
     );
   } catch {
     // la columna ya existe

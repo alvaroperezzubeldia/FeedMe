@@ -47,6 +47,7 @@ export default function AdvisorScreen() {
   const { palette } = useAppTheme();
   const {
     aiSettings,
+    userProfile,
     latestLabReport,
     targets,
     todayTotals,
@@ -167,6 +168,7 @@ export default function AdvisorScreen() {
         labReport: latestLabReport,
         targets,
         consumedToday: todayTotals,
+        userProfile,
         preferences,
         history,
         media: preparedMedia

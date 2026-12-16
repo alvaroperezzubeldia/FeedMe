@@ -9,7 +9,10 @@ import {
 } from '../src/domain/nutritionScoring';
 import {
   classifyBiomarker,
+  computeBmi,
   computeTargetsFromLabReport,
+  estimateDailyCalories,
+  getClinicalFocus,
 } from '../src/domain/targetsEngine';
 import {
   extractJsonFromText,
@@ -302,4 +305,60 @@ test('parseAdvisorResponse interpreta impacto estimado y sugerencias', () => {
   assert.equal(offTopicParsed.offTopic, true);
   assert.equal(offTopicParsed.suggestions.length, 0);
   assert.equal(offTopicParsed.cholesterolNote, '');
+});
+
+test('computeBmi, estimateDailyCalories y getClinicalFocus adaptan prioridades a la analítica', () => {
+  const profile = { weightKg: 76, heightCm: 176, sex: 'male' as const, age: 40 };
+  const bmi = computeBmi(profile);
+  assert.equal(bmi?.value, 24.5);
+  assert.equal(bmi?.label, 'Normopeso');
+
+  const kcal = estimateDailyCalories(profile);
+  assert.ok(kcal !== null && kcal >= 2000 && kcal <= 2600);
+
+  const focusWithNormalVitD = getClinicalFocus(
+    {
+      totalCholesterol: 235,
+      ldl: 152,
+      hdl: 48,
+      triglycerides: 110,
+      glucose: 90,
+      hba1c: null,
+      vitaminD: 38,
+      extraMarkers: [
+        { name: 'Ácido úrico', value: 7.8, unit: 'mg/dL', status: 'high', dietaryNote: '' },
+      ],
+    },
+    profile
+  );
+  assert.equal(focusWithNormalVitD.highlightCholesterol, true);
+  assert.equal(focusWithNormalVitD.highlightVitaminD, false);
+  assert.equal(focusWithNormalVitD.highlightNaturalSugar, false);
+  assert.ok(focusWithNormalVitD.priorities.some((p) => p.label.includes('Ácido úrico')));
+
+  const parsedReport = parseBloodReportResponse(
+    JSON.stringify({
+      reportDate: '2026-12-10',
+      totalCholesterol: 210,
+      ldl: 135,
+      hdl: 50,
+      triglycerides: 120,
+      glucose: 92,
+      hba1c: null,
+      vitaminD: 19,
+      extraMarkers: [
+        {
+          name: 'Ferritina',
+          value: '18',
+          unit: 'ng/mL',
+          status: 'low',
+          dietaryNote: 'Priorizar hierro con vitamina C',
+        },
+      ],
+      notes: 'LDL alto y ferritina baja',
+    })
+  );
+  assert.equal(parsedReport.extraMarkers.length, 1);
+  assert.equal(parsedReport.extraMarkers[0].name, 'Ferritina');
+  assert.equal(parsedReport.extraMarkers[0].value, 18);
 });

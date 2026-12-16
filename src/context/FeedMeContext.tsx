@@ -6,6 +6,7 @@ import {
   deleteSavedFood,
   getAISettings,
   getDailyTargets,
+  getUserProfile,
   insertLabReport,
   insertMealLog,
   insertSavedFood,
@@ -14,6 +15,7 @@ import {
   listSavedFoods,
   saveAISettings,
   saveDailyTargets,
+  saveUserProfile,
   updateSavedFood,
 } from '@/src/db/repository';
 import { toDateKey } from '@/src/domain/dates';
@@ -24,6 +26,7 @@ import {
   DEFAULT_AI_SETTINGS,
   DailyTargets,
   EMPTY_NUTRITION,
+  EMPTY_USER_PROFILE,
   LabReport,
   LabReportInput,
   MealLog,
@@ -31,6 +34,7 @@ import {
   NutritionFacts,
   SavedFood,
   SavedFoodInput,
+  UserProfile,
 } from '@/src/types/models';
 
 interface FeedMeContextValue {
@@ -39,6 +43,8 @@ interface FeedMeContextValue {
   setSelectedDate: (dateKey: string) => void;
   aiSettings: AISettings;
   updateAISettings: (next: AISettings) => Promise<void>;
+  userProfile: UserProfile;
+  updateUserProfile: (next: UserProfile, recalculateTargets?: boolean) => Promise<void>;
   labReports: LabReport[];
   latestLabReport: LabReport | null;
   addLabReport: (input: LabReportInput, recalculateTargets?: boolean) => Promise<void>;
@@ -107,6 +113,7 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>(() => toDateKey());
   const [aiSettings, setAISettingsState] = useState<AISettings>(DEFAULT_AI_SETTINGS);
+  const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_USER_PROFILE);
   const [labReports, setLabReports] = useState<LabReport[]>([]);
   const [targets, setTargets] = useState<DailyTargets>(DEFAULT_TARGETS);
   const [mealsForSelectedDate, setMealsForSelectedDate] = useState<MealLog[]>([]);
@@ -124,15 +131,17 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    const [settings, reports, savedTargets, foods] = await Promise.all([
+    const [settings, profile, reports, savedTargets, foods] = await Promise.all([
       getAISettings(),
+      getUserProfile(),
       listLabReports(),
       getDailyTargets(),
       listSavedFoods(),
     ]);
     setAISettingsState(settings);
+    setUserProfile(profile);
     setLabReports(reports);
-    setTargets(savedTargets ?? computeTargetsFromLabReport(reports[0] ?? null));
+    setTargets(savedTargets ?? computeTargetsFromLabReport(reports[0] ?? null, profile));
     setSavedFoods(foods);
     await loadMeals(selectedDate);
     setReady(true);
@@ -148,31 +157,50 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
     resetAIHealth();
   }, []);
 
+  const updateUserProfile = useCallback(
+    async (next: UserProfile, recalculateTargets = true) => {
+      const saved = await saveUserProfile(next);
+      setUserProfile(saved);
+      if (recalculateTargets) {
+        const currentTargets = await getDailyTargets();
+        if (!currentTargets || currentTargets.source === 'auto') {
+          const computed = computeTargetsFromLabReport(labReports[0] ?? null, saved);
+          await saveDailyTargets(computed);
+          setTargets(computed);
+        }
+      }
+    },
+    [labReports]
+  );
+
   const addLabReport = useCallback(
     async (input: LabReportInput, recalculateTargets = true) => {
       await insertLabReport(input);
       const reports = await listLabReports();
       setLabReports(reports);
       if (recalculateTargets) {
-        const computed = computeTargetsFromLabReport(reports[0] ?? null);
+        const computed = computeTargetsFromLabReport(reports[0] ?? null, userProfile);
         await saveDailyTargets(computed);
         setTargets(computed);
       }
     },
-    []
+    [userProfile]
   );
 
-  const removeLabReport = useCallback(async (id: number) => {
-    await deleteLabReport(id);
-    const reports = await listLabReports();
-    setLabReports(reports);
-    const currentTargets = await getDailyTargets();
-    if (!currentTargets || currentTargets.source === 'auto') {
-      const computed = computeTargetsFromLabReport(reports[0] ?? null);
-      await saveDailyTargets(computed);
-      setTargets(computed);
-    }
-  }, []);
+  const removeLabReport = useCallback(
+    async (id: number) => {
+      await deleteLabReport(id);
+      const reports = await listLabReports();
+      setLabReports(reports);
+      const currentTargets = await getDailyTargets();
+      if (!currentTargets || currentTargets.source === 'auto') {
+        const computed = computeTargetsFromLabReport(reports[0] ?? null, userProfile);
+        await saveDailyTargets(computed);
+        setTargets(computed);
+      }
+    },
+    [userProfile]
+  );
 
   const updateTargets = useCallback(async (next: DailyTargets) => {
     const stamped: DailyTargets = {
@@ -184,10 +212,10 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const recalculateAutoTargets = useCallback(async () => {
-    const computed = computeTargetsFromLabReport(labReports[0] ?? null);
+    const computed = computeTargetsFromLabReport(labReports[0] ?? null, userProfile);
     await saveDailyTargets(computed);
     setTargets(computed);
-  }, [labReports]);
+  }, [labReports, userProfile]);
 
   const addMeal = useCallback(
     async (input: MealLogInput) => {
@@ -244,6 +272,7 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
 
   const resetAllData = useCallback(async () => {
     await clearAllUserData();
+    setUserProfile(EMPTY_USER_PROFILE);
     setLabReports([]);
     setTargets(DEFAULT_TARGETS);
     setMealsForSelectedDate([]);
@@ -261,6 +290,8 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
         setSelectedDate,
         aiSettings,
         updateAISettings,
+        userProfile,
+        updateUserProfile,
         labReports,
         latestLabReport: labReports[0] ?? null,
         addLabReport,
