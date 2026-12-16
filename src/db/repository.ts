@@ -472,7 +472,9 @@ function mapSavedFoodRow(row: SavedFoodRow): SavedFood {
   const verdict: TrafficLight =
     row.verdict === 'red' || row.verdict === 'amber' ? row.verdict : 'green';
   const cholesterolEffect: CholesterolEffect =
-    row.cholesterol_effect === 'helps_lower' || row.cholesterol_effect === 'may_raise'
+    row.cholesterol_effect === 'helps_lower' ||
+    row.cholesterol_effect === 'may_raise' ||
+    row.cholesterol_effect === 'unknown'
       ? row.cholesterol_effect
       : 'neutral';
   const perServing = safeParseJson<Partial<NutritionFacts>>(row.nutrients_per_serving_json, {});

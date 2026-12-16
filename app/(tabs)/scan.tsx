@@ -939,6 +939,8 @@ export default function ScanScreen() {
                     ? 'trending-down'
                     : analysis.cholesterolEffect === 'may_raise'
                     ? 'trending-up'
+                    : analysis.cholesterolEffect === 'unknown'
+                    ? 'help-circle-outline'
                     : 'remove-circle-outline'
                 }
                 size={17}
@@ -966,11 +968,14 @@ export default function ScanScreen() {
                   ? 'Ayuda a bajar el colesterol'
                   : analysis.cholesterolEffect === 'may_raise'
                   ? 'Puede subir el colesterol'
+                  : analysis.cholesterolEffect === 'unknown'
+                  ? 'Efecto en colesterol no evaluado'
                   : 'Efecto neutro en colesterol'}
               </Text>
             </View>
             <Text style={[styles.cholNote, { color: palette.textSecondary }]}>
-              {analysis.cholesterolNote}
+              {analysis.cholesterolNote ||
+                'Guardado desde el diario sin análisis específico de efecto sobre el colesterol.'}
             </Text>
           </View>
 
