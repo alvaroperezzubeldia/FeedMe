@@ -8,6 +8,7 @@ import {
   LabReportInput,
   NutritionFacts,
   SavedFood,
+  UserProfile,
 } from '@/src/types/models';
 import { getGeminiApiKey, getOpenRouterApiKey } from '@/src/services/secureKeys';
 import { AIProviderError, callGeminiMultimodal } from './geminiProvider';
@@ -210,6 +211,7 @@ export async function analyzeFoodImage(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   userNote?: string;
   signal?: AbortSignal;
   onStatus?: (message: string) => void;
@@ -219,6 +221,7 @@ export async function analyzeFoodImage(params: {
     labReport: params.labReport,
     targets: params.targets,
     consumedToday: params.consumedToday,
+    userProfile: params.userProfile,
     userNote: params.userNote,
   });
 
@@ -241,6 +244,7 @@ export async function analyzeFoodText(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   savedFoods?: SavedFood[];
   signal?: AbortSignal;
   onStatus?: (message: string) => void;
@@ -250,6 +254,7 @@ export async function analyzeFoodText(params: {
     labReport: params.labReport,
     targets: params.targets,
     consumedToday: params.consumedToday,
+    userProfile: params.userProfile,
     savedFoods: params.savedFoods,
   });
 
@@ -275,6 +280,7 @@ export async function refineFoodAnalysis(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   savedFoods?: SavedFood[];
   signal?: AbortSignal;
   onStatus?: (message: string) => void;
@@ -287,6 +293,7 @@ export async function refineFoodAnalysis(params: {
     labReport: params.labReport,
     targets: params.targets,
     consumedToday: params.consumedToday,
+    userProfile: params.userProfile,
     savedFoods: params.savedFoods,
   });
 
@@ -308,6 +315,7 @@ export async function askNutritionAdvisor(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   preferences?: string[];
   history?: Array<{ question: string; answer: string }>;
   media?: { base64: string; mimeType: string };
@@ -319,6 +327,7 @@ export async function askNutritionAdvisor(params: {
     labReport: params.labReport,
     targets: params.targets,
     consumedToday: params.consumedToday,
+    userProfile: params.userProfile,
     preferences: params.preferences,
     history: params.history,
     hasImage: Boolean(params.media),

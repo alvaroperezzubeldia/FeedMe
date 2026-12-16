@@ -16,11 +16,22 @@ import {
 import { Card } from '@/src/components/Card';
 import { useFeedMe } from '@/src/context/FeedMeContext';
 import { toDateKey } from '@/src/domain/dates';
-import { classifyBiomarker } from '@/src/domain/targetsEngine';
+import {
+  classifyBiomarker,
+  computeBmi,
+  estimateDailyCalories,
+} from '@/src/domain/targetsEngine';
 import { extractBloodReportFromFile } from '@/src/services/ai/aiClient';
 import { readFileAsBase64, PreparedMedia } from '@/src/services/imagePrep';
 import { useAppTheme } from '@/src/theme/colors';
-import { LabReport } from '@/src/types/models';
+import { BiologicalSex, ExtraLabMarker, LabReport } from '@/src/types/models';
+
+const EXTRA_MARKER_PRESETS: Array<{ name: string; unit: string; defaultStatus: ExtraLabMarker['status'] }> = [
+  { name: 'Ácido úrico', unit: 'mg/dL', defaultStatus: 'high' },
+  { name: 'Ferritina', unit: 'ng/mL', defaultStatus: 'low' },
+  { name: 'Vitamina B12', unit: 'pg/mL', defaultStatus: 'low' },
+  { name: 'ALT (GPT)', unit: 'U/L', defaultStatus: 'high' },
+];
 
 function parseOptionalNumber(raw: string): number | null {
   const cleaned = raw.trim().replace(',', '.');
@@ -33,6 +44,8 @@ export default function LabsScreen() {
   const { palette } = useAppTheme();
   const {
     aiSettings,
+    userProfile,
+    updateUserProfile,
     labReports,
     targets,
     addLabReport,
@@ -40,6 +53,18 @@ export default function LabsScreen() {
     updateTargets,
     recalculateAutoTargets,
   } = useFeedMe();
+
+  // Perfil físico
+  const [sex, setSex] = useState<BiologicalSex | null>(userProfile.sex);
+  const [weightKg, setWeightKg] = useState(
+    userProfile.weightKg !== null ? String(userProfile.weightKg) : ''
+  );
+  const [heightCm, setHeightCm] = useState(
+    userProfile.heightCm !== null ? String(userProfile.heightCm) : ''
+  );
+  const [age, setAge] = useState(userProfile.age !== null ? String(userProfile.age) : '');
+  const [shareProfileWithAI, setShareProfileWithAI] = useState(userProfile.shareWithAI !== false);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const [reportDate, setReportDate] = useState(() => toDateKey());
   const [totalCholesterol, setTotalCholesterol] = useState('');
@@ -49,7 +74,26 @@ export default function LabsScreen() {
   const [glucose, setGlucose] = useState('');
   const [hba1c, setHba1c] = useState('');
   const [vitaminD, setVitaminD] = useState('');
+  const [extraMarkers, setExtraMarkers] = useState<ExtraLabMarker[]>([]);
+  const [extraName, setExtraName] = useState('');
+  const [extraValue, setExtraValue] = useState('');
+  const [extraUnit, setExtraUnit] = useState('mg/dL');
+  const [extraStatus, setExtraStatus] = useState<ExtraLabMarker['status']>('high');
   const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    setSex(userProfile.sex);
+    setWeightKg(userProfile.weightKg !== null ? String(userProfile.weightKg) : '');
+    setHeightCm(userProfile.heightCm !== null ? String(userProfile.heightCm) : '');
+    setAge(userProfile.age !== null ? String(userProfile.age) : '');
+    setShareProfileWithAI(userProfile.shareWithAI !== false);
+  }, [
+    userProfile.sex,
+    userProfile.weightKg,
+    userProfile.heightCm,
+    userProfile.age,
+    userProfile.shareWithAI,
+  ]);
 
   const [extracting, setExtracting] = useState(false);
   const [lastLabMedia, setLastLabMedia] = useState<PreparedMedia | null>(null);
@@ -95,6 +139,7 @@ export default function LabsScreen() {
       setGlucose(extracted.glucose !== null ? String(extracted.glucose) : '');
       setHba1c(extracted.hba1c !== null ? String(extracted.hba1c) : '');
       setVitaminD(extracted.vitaminD !== null ? String(extracted.vitaminD) : '');
+      setExtraMarkers(extracted.extraMarkers ?? []);
       setNotes(extracted.notes || '');
 
       Alert.alert(
@@ -163,6 +208,52 @@ export default function LabsScreen() {
     }
   };
 
+  const handleSaveProfile = async () => {
+    setSavingProfile(true);
+    try {
+      await updateUserProfile(
+        {
+          sex,
+          weightKg: parseOptionalNumber(weightKg),
+          heightCm: parseOptionalNumber(heightCm),
+          age: parseOptionalNumber(age),
+          shareWithAI: shareProfileWithAI,
+        },
+        true
+      );
+      Alert.alert(
+        'Perfil guardado',
+        shareProfileWithAI
+          ? 'Tus datos físicos se guardan en local y se usarán en tus calorías diarias, rangos de analítica y recomendaciones de la IA.'
+          : 'Tus datos físicos se guardan solo en local (IMC, calorías y rangos de analítica) sin enviarse a la IA.'
+      );
+    } catch (e) {
+      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo guardar el perfil.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleAddExtraMarker = () => {
+    const val = parseOptionalNumber(extraValue);
+    if (!extraName.trim() || val === null) {
+      Alert.alert('Faltan datos', 'Indica el nombre y el valor numérico del parámetro.');
+      return;
+    }
+    setExtraMarkers((prev) => [
+      ...prev,
+      {
+        name: extraName.trim(),
+        value: val,
+        unit: extraUnit.trim(),
+        status: extraStatus,
+        dietaryNote: '',
+      },
+    ]);
+    setExtraName('');
+    setExtraValue('');
+  };
+
   const handleSaveReport = async () => {
     const parsed = {
       reportDate: /^\d{4}-\d{2}-\d{2}$/.test(reportDate.trim()) ? reportDate.trim() : toDateKey(),
@@ -173,6 +264,7 @@ export default function LabsScreen() {
       glucose: parseOptionalNumber(glucose),
       hba1c: parseOptionalNumber(hba1c),
       vitaminD: parseOptionalNumber(vitaminD),
+      extraMarkers,
       notes: notes.trim(),
     };
 
@@ -183,7 +275,8 @@ export default function LabsScreen() {
       parsed.triglycerides !== null ||
       parsed.glucose !== null ||
       parsed.hba1c !== null ||
-      parsed.vitaminD !== null;
+      parsed.vitaminD !== null ||
+      parsed.extraMarkers.length > 0;
 
     if (!hasAnyValue) {
       Alert.alert('Sin valores', 'Introduce al menos un parámetro de tu analítica antes de guardar.');
@@ -200,6 +293,7 @@ export default function LabsScreen() {
       setGlucose('');
       setHba1c('');
       setVitaminD('');
+      setExtraMarkers([]);
       setNotes('');
       Alert.alert('Analítica guardada', 'Tus objetivos diarios se han actualizado según tus parámetros.');
     } catch (e) {
@@ -243,7 +337,7 @@ export default function LabsScreen() {
     unit: string
   ) => {
     if (value === null) return null;
-    const status = classifyBiomarker(key, value);
+    const status = classifyBiomarker(key, value, userProfile.sex);
     const colors =
       status === 'optimal'
         ? { bg: palette.greenSoft, fg: palette.green }
@@ -261,10 +355,157 @@ export default function LabsScreen() {
     );
   };
 
+  const previewProfile = {
+    sex,
+    weightKg: parseOptionalNumber(weightKg),
+    heightCm: parseOptionalNumber(heightCm),
+    age: parseOptionalNumber(age),
+  };
+  const liveBmi = computeBmi(previewProfile);
+  const liveKcal = estimateDailyCalories(previewProfile);
+
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: palette.background }]}
       contentContainerStyle={styles.content}>
+      <Card>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Tu perfil físico</Text>
+        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
+          Ayuda a ajustar tus calorías diarias, rangos de analítica (como HDL) y raciones del
+          nutricionista IA.
+        </Text>
+
+        <View style={styles.sexRow}>
+          {(
+            [
+              { id: 'male', label: 'Hombre' },
+              { id: 'female', label: 'Mujer' },
+            ] as const
+          ).map((opt) => (
+            <Pressable
+              key={opt.id}
+              onPress={() => setSex(opt.id)}
+              style={[
+                styles.sexBtn,
+                {
+                  borderColor: sex === opt.id ? palette.primary : palette.border,
+                  backgroundColor: sex === opt.id ? palette.primarySoft : palette.surfaceElevated,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.sexBtnText,
+                  { color: sex === opt.id ? palette.primary : palette.textSecondary },
+                ]}>
+                {opt.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.gridRow}>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>Peso (kg)</Text>
+            <TextInput
+              value={weightKg}
+              onChangeText={setWeightKg}
+              keyboardType="decimal-pad"
+              placeholder="Ej. 76"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>Altura (cm)</Text>
+            <TextInput
+              value={heightCm}
+              onChangeText={setHeightCm}
+              keyboardType="number-pad"
+              placeholder="Ej. 176"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.gridItem}>
+            <Text style={[styles.label, { color: palette.textSecondary }]}>Edad (opc.)</Text>
+            <TextInput
+              value={age}
+              onChangeText={setAge}
+              keyboardType="number-pad"
+              placeholder="Ej. 42"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        {liveBmi && (
+          <View style={[styles.bmiStrip, { backgroundColor: palette.primarySoft }]}>
+            <Text style={[styles.bmiText, { color: palette.green }]}>
+              IMC {liveBmi.value} ({liveBmi.label})
+              {liveKcal ? ` · Referencia ~${liveKcal} kcal/día` : ''}
+            </Text>
+          </View>
+        )}
+
+        <Pressable
+          onPress={() => setShareProfileWithAI((v) => !v)}
+          style={[
+            styles.bmiStrip,
+            {
+              backgroundColor: palette.surfaceElevated,
+              borderWidth: 1,
+              borderColor: palette.border,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+            },
+          ]}>
+          <Ionicons
+            name={shareProfileWithAI ? 'checkbox' : 'square-outline'}
+            size={18}
+            color={shareProfileWithAI ? palette.primary : palette.textMuted}
+          />
+          <Text style={[styles.helperText, { color: palette.textSecondary, marginBottom: 0, flex: 1 }]}>
+            Compartir perfil físico con la IA (Escanear y Asesor) para personalizar respuestas
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={handleSaveProfile}
+          disabled={savingProfile}
+          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}>
+          {savingProfile ? (
+            <ActivityIndicator size="small" color={palette.primaryText} />
+          ) : (
+            <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+              Guardar perfil físico
+            </Text>
+          )}
+        </Pressable>
+      </Card>
+
       <Card>
         <Text style={[styles.sectionTitle, { color: palette.text }]}>
           Importar informe de sangre con IA
@@ -490,6 +731,156 @@ export default function LabsScreen() {
               ]}
             />
           </View>
+        </View>
+
+        <View style={{ marginBottom: 10 }}>
+          <Text style={[styles.label, { color: palette.textSecondary }]}>
+            Otros parámetros relevantes o alterados (opcional)
+          </Text>
+          <View style={styles.presetWrap}>
+            {EXTRA_MARKER_PRESETS.map((p) => (
+              <Pressable
+                key={p.name}
+                onPress={() => {
+                  setExtraName(p.name);
+                  setExtraUnit(p.unit);
+                  setExtraStatus(p.defaultStatus);
+                }}
+                style={[
+                  styles.presetChip,
+                  { backgroundColor: palette.surfaceElevated, borderColor: palette.border },
+                ]}>
+                <Text style={[styles.presetChipText, { color: palette.textSecondary }]}>
+                  + {p.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <View style={styles.gridRow}>
+            <View style={{ flex: 1.4 }}>
+              <TextInput
+                value={extraName}
+                onChangeText={setExtraName}
+                placeholder="Parámetro (ej. Ácido úrico)"
+                placeholderTextColor={palette.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    color: palette.text,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceElevated,
+                  },
+                ]}
+              />
+            </View>
+            <View style={{ flex: 0.8 }}>
+              <TextInput
+                value={extraValue}
+                onChangeText={setExtraValue}
+                keyboardType="decimal-pad"
+                placeholder="Valor"
+                placeholderTextColor={palette.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    color: palette.text,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceElevated,
+                  },
+                ]}
+              />
+            </View>
+            <View style={{ flex: 0.8 }}>
+              <TextInput
+                value={extraUnit}
+                onChangeText={setExtraUnit}
+                placeholder="Unidad"
+                placeholderTextColor={palette.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    color: palette.text,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceElevated,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          <View style={styles.extraStatusRow}>
+            {(
+              [
+                { id: 'low', label: 'Bajo' },
+                { id: 'normal', label: 'Normal' },
+                { id: 'high', label: 'Alto' },
+              ] as const
+            ).map((s) => (
+              <Pressable
+                key={s.id}
+                onPress={() => setExtraStatus(s.id)}
+                style={[
+                  styles.extraStatusBtn,
+                  {
+                    borderColor: extraStatus === s.id ? palette.primary : palette.border,
+                    backgroundColor:
+                      extraStatus === s.id ? palette.primarySoft : palette.surfaceElevated,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    styles.extraStatusText,
+                    { color: extraStatus === s.id ? palette.primary : palette.textSecondary },
+                  ]}>
+                  {s.label}
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={handleAddExtraMarker}
+              style={[styles.addMarkerBtn, { backgroundColor: palette.primarySoft }]}>
+              <Text style={[styles.addMarkerText, { color: palette.primary }]}>Añadir</Text>
+            </Pressable>
+          </View>
+
+          {extraMarkers.length > 0 && (
+            <View style={styles.pillsWrap}>
+              {extraMarkers.map((m, idx) => (
+                <Pressable
+                  key={`${m.name}-${idx}`}
+                  onPress={() =>
+                    setExtraMarkers((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                  style={[
+                    styles.markerPill,
+                    {
+                      backgroundColor:
+                        m.status === 'high' || m.status === 'low'
+                          ? palette.amberSoft
+                          : palette.greenSoft,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.markerValue,
+                      {
+                        color:
+                          m.status === 'high' || m.status === 'low'
+                            ? palette.amber
+                            : palette.green,
+                      },
+                    ]}>
+                    {m.name}: {m.value} {m.unit} ({m.status === 'high' ? 'alto' : m.status === 'low' ? 'bajo' : 'ok'})
+                  </Text>
+                  <Ionicons name="close" size={13} color={palette.textSecondary} />
+                </Pressable>
+              ))}
+            </View>
+          )}
         </View>
 
         <View style={{ marginBottom: 10 }}>
@@ -763,6 +1154,44 @@ export default function LabsScreen() {
                 {renderBiomarkerPill('Glucosa', 'glucose', report.glucose, 'mg/dL')}
                 {renderBiomarkerPill('HbA1c', 'hba1c', report.hba1c, '%')}
                 {renderBiomarkerPill('Vit. D', 'vitaminD', report.vitaminD, 'ng/mL')}
+                {(report.extraMarkers ?? []).map((m, idx) => (
+                  <View
+                    key={`${m.name}-${idx}`}
+                    style={[
+                      styles.markerPill,
+                      {
+                        backgroundColor:
+                          m.status === 'high' || m.status === 'low'
+                            ? palette.amberSoft
+                            : palette.greenSoft,
+                      },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.markerLabel,
+                        {
+                          color:
+                            m.status === 'high' || m.status === 'low'
+                              ? palette.amber
+                              : palette.green,
+                        },
+                      ]}>
+                      {m.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.markerValue,
+                        {
+                          color:
+                            m.status === 'high' || m.status === 'low'
+                              ? palette.amber
+                              : palette.green,
+                        },
+                      ]}>
+                      {m.value} {m.unit}
+                    </Text>
+                  </View>
+                ))}
               </View>
               {!!report.notes && (
                 <Text style={[styles.notesText, { color: palette.textSecondary }]}>
@@ -855,5 +1284,44 @@ const styles = StyleSheet.create({
   markerLabel: { fontSize: 10.5, fontWeight: '700' },
   markerValue: { fontSize: 12.5, fontWeight: '800' },
   notesText: { fontSize: 12.5, marginTop: 6 },
+  sexRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  sexBtn: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  sexBtnText: { fontSize: 13.5, fontWeight: '700' },
+  bmiStrip: {
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 8,
+  },
+  bmiText: { fontSize: 12.5, fontWeight: '700', textAlign: 'center' },
+  presetWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+  presetChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  presetChipText: { fontSize: 11.5, fontWeight: '600' },
+  extraStatusRow: { flexDirection: 'row', gap: 6, alignItems: 'center', marginBottom: 6 },
+  extraStatusBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  extraStatusText: { fontSize: 12, fontWeight: '700' },
+  addMarkerBtn: {
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  addMarkerText: { fontSize: 12.5, fontWeight: '700' },
   disclaimer: { fontSize: 11.5, lineHeight: 17, textAlign: 'center', marginTop: 4 },
 });

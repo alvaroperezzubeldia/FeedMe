@@ -4,7 +4,9 @@ import {
   LabReport,
   NutritionFacts,
   SavedFood,
+  UserProfile,
 } from '@/src/types/models';
+import { computeBmi } from '@/src/domain/targetsEngine';
 
 function buildSavedFoodsBlock(savedFoods: SavedFood[] = []): string {
   if (savedFoods.length === 0) return '';
@@ -22,17 +24,48 @@ function buildSavedFoodsBlock(savedFoods: SavedFood[] = []): string {
 function buildClinicalContext(
   labReport: LabReport | null,
   targets: DailyTargets,
-  consumedToday: NutritionFacts
+  consumedToday: NutritionFacts,
+  userProfile?: UserProfile | null
 ): string {
+  const profileParts: string[] = [];
+  const allowProfileShare = userProfile?.shareWithAI !== false;
+  if (allowProfileShare) {
+    if (userProfile?.sex) {
+      profileParts.push(userProfile.sex === 'male' ? 'Hombre' : 'Mujer');
+    }
+    if (userProfile?.age) profileParts.push(`${userProfile.age} años`);
+    if (userProfile?.weightKg) profileParts.push(`${userProfile.weightKg} kg`);
+    if (userProfile?.heightCm) profileParts.push(`${userProfile.heightCm} cm`);
+    const bmi = computeBmi(userProfile);
+    if (bmi) profileParts.push(`IMC ${bmi.value} (${bmi.label})`);
+  }
+
+  const profileLine =
+    profileParts.length > 0
+      ? `Perfil físico del usuario: ${profileParts.join(', ')}.`
+      : 'Perfil físico del usuario: no compartido.';
+
+  const extraMarkersText =
+    labReport && labReport.extraMarkers && labReport.extraMarkers.length > 0
+      ? ` Otros parámetros del informe: ${labReport.extraMarkers
+          .map(
+            (m) =>
+              `${m.name}=${m.value} ${m.unit} (${
+                m.status === 'high' ? 'ALTO' : m.status === 'low' ? 'BAJO' : 'normal'
+              }${m.dietaryNote ? ` - ${m.dietaryNote}` : ''})`
+          )
+          .join('; ')}.`
+      : '';
+
   const labSummary = labReport
-    ? `Analítica del usuario (${labReport.reportDate}): Colesterol total=${labReport.totalCholesterol ?? 'N/D'} mg/dL, LDL=${labReport.ldl ?? 'N/D'} mg/dL, HDL=${labReport.hdl ?? 'N/D'} mg/dL, Triglicéridos=${labReport.triglycerides ?? 'N/D'} mg/dL, Glucosa=${labReport.glucose ?? 'N/D'} mg/dL, HbA1c=${labReport.hba1c ?? 'N/D'}%, Vitamina D (25-OH)=${labReport.vitaminD ?? 'N/D'} ng/mL.`
-    : 'El usuario aún no ha cargado su analítica de sangre; aplica criterios preventivos de control de colesterol, azúcares y vitamina D.';
+    ? `Analítica del usuario (${labReport.reportDate}): Colesterol total=${labReport.totalCholesterol ?? 'N/D'} mg/dL, LDL=${labReport.ldl ?? 'N/D'} mg/dL, HDL=${labReport.hdl ?? 'N/D'} mg/dL, Triglicéridos=${labReport.triglycerides ?? 'N/D'} mg/dL, Glucosa=${labReport.glucose ?? 'N/D'} mg/dL, HbA1c=${labReport.hba1c ?? 'N/D'}%, Vitamina D (25-OH)=${labReport.vitaminD ?? 'N/D'} ng/mL.${extraMarkersText}`
+    : 'El usuario aún no ha cargado su analítica de sangre; aplica criterios preventivos de control de colesterol y azúcares.';
 
   const targetSummary = `Objetivos diarios del usuario: grasas saturadas ≤ ${targets.maxSaturatedFatG}g, grasas trans = 0g, azúcares añadidos/libres ≤ ${targets.maxSugarG}g (solo añadidos y libres, NO fruta entera), colesterol dietético ≤ ${targets.maxCholesterolMg}mg, fibra ≥ ${targets.minFiberG}g, vitamina D ≥ ${targets.minVitaminDMcg} µg, sodio ≤ ${targets.maxSodiumMg}mg, calorías ~${targets.targetCalories} kcal.`;
 
   const todaySummary = `Lleva consumido ese día: grasas saturadas ${consumedToday.saturatedFatG}g, azúcares añadidos/libres ${consumedToday.addedSugarG ?? 0}g, azúcares naturales ${consumedToday.naturalSugarG ?? 0}g, fibra ${consumedToday.fiberG}g, vitamina D ${consumedToday.vitaminDMcg ?? 0} µg, calorías ${consumedToday.calories} kcal.`;
 
-  return `${labSummary}\n${targetSummary}\n${todaySummary}`;
+  return `${profileLine}\n${labSummary}\n${targetSummary}\n${todaySummary}`;
 }
 
 const NUTRITION_SCHEMA_BLOCK = `{
@@ -96,9 +129,10 @@ export function buildFoodAnalysisPrompt(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   userNote?: string;
 }): string {
-  const { mode, labReport, targets, consumedToday, userNote } = params;
+  const { mode, labReport, targets, consumedToday, userProfile, userNote } = params;
 
   const modeInstruction =
     mode === 'auto'
@@ -114,7 +148,7 @@ export function buildFoodAnalysisPrompt(params: {
   return `Eres un nutricionista clínico experto en salud cardiovascular, control de colesterol y déficit de vitamina D. Responde SIEMPRE en español y EXCLUSIVAMENTE con un objeto JSON válido (sin texto adicional ni bloques markdown).
 
 ${modeInstruction}${noteBlock}
-${buildClinicalContext(labReport, targets, consumedToday)}
+${buildClinicalContext(labReport, targets, consumedToday, userProfile)}
 
 Devuelve EXACTAMENTE esta estructura JSON (usa números >= 0, nunca texto en campos numéricos; vitaminDMcg va en microgramos µg):
 ${NUTRITION_SCHEMA_BLOCK}
@@ -134,16 +168,17 @@ export function buildFoodTextPrompt(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   savedFoods?: SavedFood[];
 }): string {
-  const { description, labReport, targets, consumedToday, savedFoods } = params;
+  const { description, labReport, targets, consumedToday, userProfile, savedFoods } = params;
 
   return `Eres un nutricionista clínico experto en salud cardiovascular, control de colesterol y déficit de vitamina D. Responde SIEMPRE en español y EXCLUSIVAMENTE con un objeto JSON válido (sin texto adicional ni bloques markdown).
 
 El usuario describe por texto un plato o conjunto de alimentos que va a tomar o ha tomado ese día:
 "${description.trim()}"
 
-${buildClinicalContext(labReport, targets, consumedToday)}${buildSavedFoodsBlock(savedFoods)}
+${buildClinicalContext(labReport, targets, consumedToday, userProfile)}${buildSavedFoodsBlock(savedFoods)}
 
 Devuelve EXACTAMENTE esta estructura JSON con kind="text" (usa números >= 0, nunca texto en campos numéricos; vitaminDMcg va en microgramos µg):
 ${NUTRITION_SCHEMA_BLOCK}
@@ -163,6 +198,7 @@ export function buildRefineFoodPrompt(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   savedFoods?: SavedFood[];
 }): string {
   const {
@@ -173,6 +209,7 @@ export function buildRefineFoodPrompt(params: {
     labReport,
     targets,
     consumedToday,
+    userProfile,
     savedFoods,
   } = params;
 
@@ -185,7 +222,7 @@ El usuario ya tiene analizado este alimento base (conserva sus nutrientes exacto
 Ahora el usuario quiere RECALCULAR el conjunto añadiendo un acompañante o ajuste:
 "${additionNote.trim()}"
 
-${buildClinicalContext(labReport, targets, consumedToday)}${buildSavedFoodsBlock(savedFoods)}
+${buildClinicalContext(labReport, targets, consumedToday, userProfile)}${buildSavedFoodsBlock(savedFoods)}
 
 Devuelve EXACTAMENTE esta estructura JSON (usa números >= 0; vitaminDMcg en µg):
 ${NUTRITION_SCHEMA_BLOCK}
@@ -202,6 +239,7 @@ export function buildAdvisorPrompt(params: {
   labReport: LabReport | null;
   targets: DailyTargets;
   consumedToday: NutritionFacts;
+  userProfile?: UserProfile | null;
   preferences?: string[];
   history?: Array<{ question: string; answer: string }>;
   hasImage?: boolean;
@@ -211,6 +249,7 @@ export function buildAdvisorPrompt(params: {
     labReport,
     targets,
     consumedToday,
+    userProfile,
     preferences = [],
     history = [],
     hasImage = false,
@@ -241,7 +280,7 @@ export function buildAdvisorPrompt(params: {
 
   return `Eres un nutricionista clínico experto en salud cardiovascular, control de colesterol y déficit de vitamina D. Responde SIEMPRE en español y EXCLUSIVAMENTE con un objeto JSON válido (sin texto adicional ni bloques markdown).
 
-${buildClinicalContext(labReport, targets, consumedToday)}
+${buildClinicalContext(labReport, targets, consumedToday, userProfile)}
 Margen restante del día: grasas saturadas restantes=${remSat}g, azúcares restantes=${remSugar}g, fibra que falta=${remFiber}g, vitamina D que falta=${remVitD} µg, calorías restantes≈${remCal} kcal.${prefBlock}${imageBlock}${historyBlock}
 
 Nueva consulta del usuario:
@@ -292,7 +331,7 @@ Devuelve EXACTAMENTE esta estructura JSON (usa números >= 0):
       }
     }
   ],
-  "newPreferences": ["Si el usuario menciona algo que NO le gusta comer, alergias, intolerancias o gustos duraderos (ej. 'No me gusta el brócoli', 'No come sardinas', 'Intolerante a la lactosa'), resúmelo en frases cortas aquí para recordarlo siempre. Si no menciona nada nuevo, devuelve []."],
+  "newPreferences": ["Incluye SOLO gustos, rechazos, alergias o intolerancias expresados explícitamente por el usuario en su nueva consulta actual (ej. 'No me gusta el brócoli', 'Intolerante a la lactosa'). NUNCA extraigas preferencias de la analítica ni de notas médicas. Si el usuario no menciona nada nuevo, devuelve []."],
   "offTopic": false
 }
 
@@ -324,6 +363,17 @@ Estructura JSON exacta:
   "glucose": numero o null,
   "hba1c": numero o null,
   "vitaminD": numero o null,
+  "extraMarkers": [
+    {
+      "name": "Nombre del otro parámetro alterado o relevante para la dieta (ej. Ácido úrico, Ferritina, Hierro, Vitamina B12, ALT/GPT, TSH)",
+      "value": 0,
+      "unit": "mg/dL o unidad del informe",
+      "status": "low" | "normal" | "high",
+      "dietaryNote": "1 frase breve con la implicación nutricional (ej. moderar carnes rojas y marisco)"
+    }
+  ],
   "notes": "Resumen breve en español de hallazgos relevantes del informe (máx 1 frase)"
-}`;
+}
+
+Regla para extraMarkers: incluye SOLO parámetros fuera de rango ("high" o "low") o nutricionalmente relevantes que aparezcan en el informe además de los 7 campos principales (si no hay ninguno, devuelve []).`;
 }

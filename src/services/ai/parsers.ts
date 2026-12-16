@@ -4,6 +4,7 @@ import {
   type AdvisorSuggestion,
   type CholesterolEffect,
   type ConfidenceLevel,
+  type ExtraLabMarker,
   type FoodAnalysisItem,
   type FoodAnalysisResult,
   type FoodImageKind,
@@ -68,10 +69,22 @@ function toNumber(value: unknown, fallback = 0): number {
   return fallback;
 }
 
+function parseStrictNonNegativeNumber(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim().replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
 function toNullableNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const num = toNumber(value, Number.NaN);
-  return Number.isFinite(num) ? num : null;
+  const parsed = parseStrictNonNegativeNumber(value);
+  return parsed === null ? null : Math.round(parsed * 10) / 10;
 }
 
 function parseNutritionFacts(raw: unknown): NutritionFacts {
@@ -209,6 +222,28 @@ export function parseFoodAnalysisResponse(rawText: string): FoodAnalysisResult {
   };
 }
 
+function parseExtraMarkers(value: unknown): ExtraLabMarker[] {
+  if (!Array.isArray(value)) return [];
+  const list: ExtraLabMarker[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const m = raw as Record<string, unknown>;
+    const name = typeof m.name === 'string' ? m.name.trim() : '';
+    const numVal = parseStrictNonNegativeNumber(m.value);
+    if (!name || numVal === null) continue;
+    const status: ExtraLabMarker['status'] =
+      m.status === 'high' || m.status === 'low' ? m.status : 'normal';
+    list.push({
+      name,
+      value: numVal,
+      unit: typeof m.unit === 'string' ? m.unit.trim() : '',
+      status,
+      dietaryNote: typeof m.dietaryNote === 'string' ? m.dietaryNote.trim() : '',
+    });
+  }
+  return list;
+}
+
 export function parseBloodReportResponse(rawText: string): LabReportInput {
   const parsed = extractJsonFromText(rawText);
   if (!parsed || typeof parsed !== 'object') {
@@ -227,6 +262,7 @@ export function parseBloodReportResponse(rawText: string): LabReportInput {
     glucose: toNullableNumber(obj.glucose),
     hba1c: toNullableNumber(obj.hba1c),
     vitaminD: toNullableNumber(obj.vitaminD),
+    extraMarkers: parseExtraMarkers(obj.extraMarkers),
     notes: typeof obj.notes === 'string' ? obj.notes.trim() : '',
   };
 }

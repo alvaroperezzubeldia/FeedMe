@@ -7,6 +7,8 @@ import {
   DailySummary,
   DailyTargets,
   EMPTY_NUTRITION,
+  EMPTY_USER_PROFILE,
+  ExtraLabMarker,
   FoodImageKind,
   LabReport,
   LabReportInput,
@@ -16,7 +18,9 @@ import {
   SavedFood,
   SavedFoodInput,
   TrafficLight,
+  UserProfile,
 } from '@/src/types/models';
+import { mergeLatestLabReports } from '@/src/domain/targetsEngine';
 import { getDatabase } from './database';
 
 // ---- Settings ----
@@ -75,11 +79,15 @@ interface LabReportRow {
   glucose: number | null;
   hba1c: number | null;
   vitamin_d: number | null;
+  extra_markers_json: string | null;
   notes: string;
   created_at: string;
 }
 
 function mapLabRow(row: LabReportRow): LabReport {
+  const extraMarkers = row.extra_markers_json
+    ? safeParseJson<ExtraLabMarker[]>(row.extra_markers_json, [])
+    : [];
   return {
     id: row.id,
     reportDate: row.report_date,
@@ -90,6 +98,7 @@ function mapLabRow(row: LabReportRow): LabReport {
     glucose: row.glucose,
     hba1c: row.hba1c,
     vitaminD: row.vitamin_d ?? null,
+    extraMarkers: Array.isArray(extraMarkers) ? extraMarkers : [],
     notes: row.notes,
     createdAt: row.created_at,
   };
@@ -116,8 +125,8 @@ export async function insertLabReport(input: LabReportInput): Promise<LabReport>
   const createdAt = new Date().toISOString();
   const result = await db.runAsync(
     `INSERT INTO lab_reports (
-      report_date, total_cholesterol, ldl, hdl, triglycerides, glucose, hba1c, vitamin_d, notes, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      report_date, total_cholesterol, ldl, hdl, triglycerides, glucose, hba1c, vitamin_d, extra_markers_json, notes, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     input.reportDate,
     input.totalCholesterol,
     input.ldl,
@@ -126,6 +135,7 @@ export async function insertLabReport(input: LabReportInput): Promise<LabReport>
     input.glucose,
     input.hba1c,
     input.vitaminD,
+    JSON.stringify(input.extraMarkers ?? []),
     input.notes,
     createdAt
   );
@@ -204,6 +214,42 @@ export async function saveDailyTargets(targets: DailyTargets): Promise<void> {
     JSON.stringify(targets.rationale),
     targets.updatedAt
   );
+}
+
+/**
+ * Actualiza los objetivos diarios solo si todavía no existen o si su origen es 'auto',
+ * validando la condición de forma atómica dentro de la transacción SQLite.
+ */
+export async function saveDailyTargetsIfAuto(targets: DailyTargets): Promise<boolean> {
+  const db = await getDatabase();
+  let written = false;
+  await db.withTransactionAsync(async () => {
+    const existing = await db.getFirstAsync<{ source: string }>(
+      `SELECT source FROM daily_targets WHERE id = 1`
+    );
+    if (!existing || existing.source === 'auto') {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO daily_targets (
+          id, max_saturated_fat_g, max_trans_fat_g, max_sugar_g,
+          max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, target_calories,
+          source, rationale_json, updated_at
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        targets.maxSaturatedFatG,
+        targets.maxTransFatG,
+        targets.maxSugarG,
+        targets.maxCholesterolMg,
+        targets.minFiberG,
+        targets.minVitaminDMcg,
+        targets.maxSodiumMg,
+        targets.targetCalories,
+        targets.source,
+        JSON.stringify(targets.rationale),
+        targets.updatedAt
+      );
+      written = true;
+    }
+  });
+  return written;
 }
 
 // ---- Meal Logs ----
@@ -348,8 +394,100 @@ export async function clearAllUserData(): Promise<void> {
     await db.execAsync(`DELETE FROM daily_targets;`);
     await db.execAsync(`DELETE FROM advisor_messages;`);
     await db.execAsync(`DELETE FROM saved_foods;`);
-    await db.runAsync(`DELETE FROM app_settings WHERE key = 'food_preferences'`);
+    await db.runAsync(`DELETE FROM app_settings WHERE key IN ('food_preferences', 'user_profile')`);
   });
+}
+
+// ---- Persistent User Physical Profile (weight, height, sex, age) ----
+
+export async function getUserProfile(): Promise<UserProfile> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    `SELECT value FROM app_settings WHERE key = 'user_profile'`
+  );
+  if (!row) return { ...EMPTY_USER_PROFILE };
+  const parsed = safeParseJson<Partial<UserProfile>>(row.value, {});
+  return {
+    weightKg: typeof parsed.weightKg === 'number' && parsed.weightKg > 0 ? parsed.weightKg : null,
+    heightCm: typeof parsed.heightCm === 'number' && parsed.heightCm > 0 ? parsed.heightCm : null,
+    sex: parsed.sex === 'male' || parsed.sex === 'female' ? parsed.sex : null,
+    age: typeof parsed.age === 'number' && parsed.age > 0 ? parsed.age : null,
+    shareWithAI: parsed.shareWithAI !== false,
+  };
+}
+
+export async function saveUserProfile(profile: UserProfile): Promise<UserProfile> {
+  const clean: UserProfile = {
+    weightKg: profile.weightKg && profile.weightKg > 0 ? Math.round(profile.weightKg * 10) / 10 : null,
+    heightCm: profile.heightCm && profile.heightCm > 0 ? Math.round(profile.heightCm) : null,
+    sex: profile.sex === 'male' || profile.sex === 'female' ? profile.sex : null,
+    age: profile.age && profile.age > 0 ? Math.round(profile.age) : null,
+    shareWithAI: profile.shareWithAI !== false,
+  };
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT OR REPLACE INTO app_settings (key, value) VALUES ('user_profile', ?)`,
+    JSON.stringify(clean)
+  );
+  return clean;
+}
+
+/**
+ * Guarda el perfil físico y, si corresponde y los objetivos vigentes son automáticos
+ * (o no existen), recalcula y persiste `daily_targets` en la misma transacción SQLite.
+ */
+export async function saveUserProfileAndSyncTargets(
+  profile: UserProfile,
+  recalculateIfAuto: boolean,
+  computeTargets: (effectiveReport: LabReport | null, savedProfile: UserProfile) => DailyTargets
+): Promise<{ profile: UserProfile; updatedTargets: DailyTargets | null }> {
+  const clean: UserProfile = {
+    weightKg: profile.weightKg && profile.weightKg > 0 ? Math.round(profile.weightKg * 10) / 10 : null,
+    heightCm: profile.heightCm && profile.heightCm > 0 ? Math.round(profile.heightCm) : null,
+    sex: profile.sex === 'male' || profile.sex === 'female' ? profile.sex : null,
+    age: profile.age && profile.age > 0 ? Math.round(profile.age) : null,
+    shareWithAI: profile.shareWithAI !== false,
+  };
+  const db = await getDatabase();
+  let updatedTargets: DailyTargets | null = null;
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT OR REPLACE INTO app_settings (key, value) VALUES ('user_profile', ?)`,
+      JSON.stringify(clean)
+    );
+    if (recalculateIfAuto) {
+      const existing = await db.getFirstAsync<{ source: string }>(
+        `SELECT source FROM daily_targets WHERE id = 1`
+      );
+      if (!existing || existing.source === 'auto') {
+        const rows = await db.getAllAsync<LabReportRow>(
+          `SELECT * FROM lab_reports ORDER BY report_date DESC, id DESC`
+        );
+        const effectiveReport = mergeLatestLabReports(rows.map(mapLabRow));
+        const computed = computeTargets(effectiveReport, clean);
+        await db.runAsync(
+          `INSERT OR REPLACE INTO daily_targets (
+            id, max_saturated_fat_g, max_trans_fat_g, max_sugar_g,
+            max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, target_calories,
+            source, rationale_json, updated_at
+          ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          computed.maxSaturatedFatG,
+          computed.maxTransFatG,
+          computed.maxSugarG,
+          computed.maxCholesterolMg,
+          computed.minFiberG,
+          computed.minVitaminDMcg,
+          computed.maxSodiumMg,
+          computed.targetCalories,
+          computed.source,
+          JSON.stringify(computed.rationale),
+          computed.updatedAt
+        );
+        updatedTargets = computed;
+      }
+    }
+  });
+  return { profile: clean, updatedTargets };
 }
 
 // ---- Persistent Food Preferences (dislikes, allergies, tastes) ----

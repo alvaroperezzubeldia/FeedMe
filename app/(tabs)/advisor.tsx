@@ -47,6 +47,7 @@ export default function AdvisorScreen() {
   const { palette } = useAppTheme();
   const {
     aiSettings,
+    userProfile,
     latestLabReport,
     targets,
     todayTotals,
@@ -167,6 +168,7 @@ export default function AdvisorScreen() {
         labReport: latestLabReport,
         targets,
         consumedToday: todayTotals,
+        userProfile,
         preferences,
         history,
         media: preparedMedia
@@ -187,7 +189,7 @@ export default function AdvisorScreen() {
       ]);
       setLastFailedAttempt(null);
 
-      if (result.newPreferences.length > 0) {
+      if (!result.offTopic && textToAsk.trim().length > 0 && result.newPreferences.length > 0) {
         const merged = await saveFoodPreferences([...preferences, ...result.newPreferences]);
         setPreferences(merged);
       }
