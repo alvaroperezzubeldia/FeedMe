@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clearAllUserData,
   deleteLabReport,
@@ -15,11 +15,16 @@ import {
   listSavedFoods,
   saveAISettings,
   saveDailyTargets,
-  saveUserProfile,
+  saveDailyTargetsIfAuto,
+  saveUserProfileAndSyncTargets,
   updateSavedFood,
 } from '@/src/db/repository';
 import { toDateKey } from '@/src/domain/dates';
-import { computeTargetsFromLabReport, DEFAULT_TARGETS } from '@/src/domain/targetsEngine';
+import {
+  computeTargetsFromLabReport,
+  DEFAULT_TARGETS,
+  mergeLatestLabReports,
+} from '@/src/domain/targetsEngine';
 import { resetAIHealth } from '@/src/services/ai/providerHealth';
 import {
   AISettings,
@@ -119,6 +124,16 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   const [mealsForSelectedDate, setMealsForSelectedDate] = useState<MealLog[]>([]);
   const [todayTotals, setTodayTotals] = useState<NutritionFacts>(EMPTY_NUTRITION);
   const [savedFoods, setSavedFoods] = useState<SavedFood[]>([]);
+  const clinicalQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  const enqueueClinical = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = clinicalQueueRef.current.then(task, task);
+    clinicalQueueRef.current = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }, []);
 
   const loadMeals = useCallback(async (dateKey: string) => {
     const todayKey = toDateKey();
@@ -141,7 +156,8 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
     setAISettingsState(settings);
     setUserProfile(profile);
     setLabReports(reports);
-    setTargets(savedTargets ?? computeTargetsFromLabReport(reports[0] ?? null, profile));
+    const effectiveReport = mergeLatestLabReports(reports);
+    setTargets(savedTargets ?? computeTargetsFromLabReport(effectiveReport, profile));
     setSavedFoods(foods);
     await loadMeals(selectedDate);
     setReady(true);
@@ -159,63 +175,84 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
 
   const updateUserProfile = useCallback(
     async (next: UserProfile, recalculateTargets = true) => {
-      const saved = await saveUserProfile(next);
-      setUserProfile(saved);
-      if (recalculateTargets) {
-        const currentTargets = await getDailyTargets();
-        if (!currentTargets || currentTargets.source === 'auto') {
-          const computed = computeTargetsFromLabReport(labReports[0] ?? null, saved);
-          await saveDailyTargets(computed);
-          setTargets(computed);
+      await enqueueClinical(async () => {
+        const { profile: saved, updatedTargets } = await saveUserProfileAndSyncTargets(
+          next,
+          recalculateTargets,
+          computeTargetsFromLabReport
+        );
+        setUserProfile(saved);
+        if (updatedTargets) {
+          setTargets(updatedTargets);
         }
-      }
+      });
     },
-    [labReports]
+    [enqueueClinical]
   );
 
   const addLabReport = useCallback(
     async (input: LabReportInput, recalculateTargets = true) => {
-      await insertLabReport(input);
-      const reports = await listLabReports();
-      setLabReports(reports);
-      if (recalculateTargets) {
-        const computed = computeTargetsFromLabReport(reports[0] ?? null, userProfile);
-        await saveDailyTargets(computed);
-        setTargets(computed);
-      }
+      await enqueueClinical(async () => {
+        await insertLabReport(input);
+        const [reports, freshProfile] = await Promise.all([listLabReports(), getUserProfile()]);
+        setLabReports(reports);
+        if (recalculateTargets) {
+          const computed = computeTargetsFromLabReport(
+            mergeLatestLabReports(reports),
+            freshProfile
+          );
+          await saveDailyTargets(computed);
+          setTargets(computed);
+        }
+      });
     },
-    [userProfile]
+    [enqueueClinical]
   );
 
   const removeLabReport = useCallback(
     async (id: number) => {
-      await deleteLabReport(id);
-      const reports = await listLabReports();
-      setLabReports(reports);
-      const currentTargets = await getDailyTargets();
-      if (!currentTargets || currentTargets.source === 'auto') {
-        const computed = computeTargetsFromLabReport(reports[0] ?? null, userProfile);
-        await saveDailyTargets(computed);
-        setTargets(computed);
-      }
+      await enqueueClinical(async () => {
+        await deleteLabReport(id);
+        const [reports, freshProfile] = await Promise.all([listLabReports(), getUserProfile()]);
+        setLabReports(reports);
+        const computed = computeTargetsFromLabReport(
+          mergeLatestLabReports(reports),
+          freshProfile
+        );
+        const updated = await saveDailyTargetsIfAuto(computed);
+        if (updated) {
+          setTargets(computed);
+        }
+      });
     },
-    [userProfile]
+    [enqueueClinical]
   );
 
-  const updateTargets = useCallback(async (next: DailyTargets) => {
-    const stamped: DailyTargets = {
-      ...next,
-      updatedAt: new Date().toISOString(),
-    };
-    await saveDailyTargets(stamped);
-    setTargets(stamped);
-  }, []);
+  const updateTargets = useCallback(
+    async (next: DailyTargets) => {
+      await enqueueClinical(async () => {
+        const stamped: DailyTargets = {
+          ...next,
+          updatedAt: new Date().toISOString(),
+        };
+        await saveDailyTargets(stamped);
+        setTargets(stamped);
+      });
+    },
+    [enqueueClinical]
+  );
 
   const recalculateAutoTargets = useCallback(async () => {
-    const computed = computeTargetsFromLabReport(labReports[0] ?? null, userProfile);
-    await saveDailyTargets(computed);
-    setTargets(computed);
-  }, [labReports, userProfile]);
+    await enqueueClinical(async () => {
+      const [reports, freshProfile] = await Promise.all([listLabReports(), getUserProfile()]);
+      const computed = computeTargetsFromLabReport(
+        mergeLatestLabReports(reports),
+        freshProfile
+      );
+      await saveDailyTargets(computed);
+      setTargets(computed);
+    });
+  }, [enqueueClinical]);
 
   const addMeal = useCallback(
     async (input: MealLogInput) => {
@@ -281,6 +318,7 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const totalsForSelectedDate = sumMeals(mealsForSelectedDate);
+  const effectiveLabReport = useMemo(() => mergeLatestLabReports(labReports), [labReports]);
 
   return (
     <FeedMeContext.Provider
@@ -293,7 +331,7 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
         userProfile,
         updateUserProfile,
         labReports,
-        latestLabReport: labReports[0] ?? null,
+        latestLabReport: effectiveLabReport,
         addLabReport,
         removeLabReport,
         targets,

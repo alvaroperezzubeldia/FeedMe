@@ -13,6 +13,7 @@ import {
   computeTargetsFromLabReport,
   estimateDailyCalories,
   getClinicalFocus,
+  mergeLatestLabReports,
 } from '../src/domain/targetsEngine';
 import {
   extractJsonFromText,
@@ -361,4 +362,102 @@ test('computeBmi, estimateDailyCalories y getClinicalFocus adaptan prioridades a
   assert.equal(parsedReport.extraMarkers.length, 1);
   assert.equal(parsedReport.extraMarkers[0].name, 'Ferritina');
   assert.equal(parsedReport.extraMarkers[0].value, 18);
+});
+
+test('HDL bajo unificado, mergeLatestLabReports conserva prioridades previas y parser preserva decimales y descarta texto', () => {
+  const maleProfile = { weightKg: 76, heightCm: 176, sex: 'male' as const, age: 40 };
+
+  // Hombre con HDL 42 mg/dL debe ser HDL bajo de forma coherente en las 3 funciones
+  assert.equal(classifyBiomarker('hdl', 42, 'male'), 'high');
+  const focus = getClinicalFocus(
+    {
+      totalCholesterol: 185,
+      ldl: 95,
+      hdl: 42,
+      triglycerides: 110,
+      glucose: 90,
+      hba1c: null,
+      vitaminD: 35,
+      extraMarkers: [],
+    },
+    maleProfile
+  );
+  assert.equal(focus.highlightCholesterol, true);
+  assert.ok(focus.priorities.some((p) => p.id === 'hdl'));
+
+  const targets = computeTargetsFromLabReport(
+    {
+      totalCholesterol: 185,
+      ldl: 95,
+      hdl: 42,
+      triglycerides: 110,
+      glucose: 90,
+      hba1c: null,
+      vitaminD: 35,
+    },
+    maleProfile
+  );
+  assert.ok(targets.rationale.some((r) => r.includes('HDL bajo')));
+
+  // Un informe parcial reciente con solo ferritina no borra un LDL elevado anterior
+  const merged = mergeLatestLabReports([
+    {
+      id: 2,
+      reportDate: '2026-12-16',
+      totalCholesterol: null,
+      ldl: null,
+      hdl: null,
+      triglycerides: null,
+      glucose: null,
+      hba1c: null,
+      vitaminD: null,
+      extraMarkers: [{ name: 'Ferritina', value: 14, unit: 'ng/mL', status: 'low', dietaryNote: '' }],
+      notes: 'Solo ferritina',
+      createdAt: '2026-12-16T10:00:00Z',
+    },
+    {
+      id: 1,
+      reportDate: '2026-11-10',
+      totalCholesterol: 240,
+      ldl: 158,
+      hdl: 48,
+      triglycerides: 120,
+      glucose: 92,
+      hba1c: null,
+      vitaminD: 22,
+      extraMarkers: [],
+      notes: 'Completa',
+      createdAt: '2026-11-10T10:00:00Z',
+    },
+  ]);
+  assert.equal(merged?.ldl, 158);
+  assert.equal(merged?.extraMarkers.length, 1);
+  assert.equal(merged?.extraMarkers[0].name, 'Ferritina');
+
+  // Parser descarta "No disponible", conserva 0 y conserva decimales exactos en extraMarkers
+  const parsed = parseBloodReportResponse(
+    JSON.stringify({
+      reportDate: '2026-12-16',
+      totalCholesterol: 'No disponible',
+      ldl: '0',
+      hdl: null,
+      triglycerides: null,
+      glucose: null,
+      hba1c: null,
+      vitaminD: null,
+      extraMarkers: [
+        { name: 'Creatinina', value: '0,87', unit: 'mg/dL', status: 'normal', dietaryNote: '' },
+        { name: 'TSH', value: 2.45, unit: 'mUI/L', status: 'normal', dietaryNote: '' },
+        { name: 'Inválido', value: 'No disponible', unit: 'mg/dL', status: 'normal', dietaryNote: '' },
+        { name: 'Cero', value: '0', unit: 'mg/dL', status: 'normal', dietaryNote: '' },
+      ],
+      notes: '',
+    })
+  );
+  assert.equal(parsed.totalCholesterol, null);
+  assert.equal(parsed.ldl, 0);
+  assert.equal(parsed.extraMarkers.length, 3);
+  assert.equal(parsed.extraMarkers[0].value, 0.87);
+  assert.equal(parsed.extraMarkers[1].value, 2.45);
+  assert.equal(parsed.extraMarkers[2].value, 0);
 });

@@ -69,10 +69,22 @@ function toNumber(value: unknown, fallback = 0): number {
   return fallback;
 }
 
+function parseStrictNonNegativeNumber(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim().replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
 function toNullableNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const num = toNumber(value, Number.NaN);
-  return Number.isFinite(num) ? num : null;
+  const parsed = parseStrictNonNegativeNumber(value);
+  return parsed === null ? null : Math.round(parsed * 10) / 10;
 }
 
 function parseNutritionFacts(raw: unknown): NutritionFacts {
@@ -217,7 +229,7 @@ function parseExtraMarkers(value: unknown): ExtraLabMarker[] {
     if (!raw || typeof raw !== 'object') continue;
     const m = raw as Record<string, unknown>;
     const name = typeof m.name === 'string' ? m.name.trim() : '';
-    const numVal = toNullableNumber(m.value);
+    const numVal = parseStrictNonNegativeNumber(m.value);
     if (!name || numVal === null) continue;
     const status: ExtraLabMarker['status'] =
       m.status === 'high' || m.status === 'low' ? m.status : 'normal';

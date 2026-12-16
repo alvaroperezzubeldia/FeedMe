@@ -421,8 +421,10 @@ export default function SettingsScreen() {
       <Card>
         <Text style={[styles.sectionTitle, { color: palette.text }]}>Privacidad y datos</Text>
         <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          Toda tu información (comidas, fotos y analíticas) se almacena en SQLite local en tu
-          teléfono. Solo las imágenes que escaneas se envían al proveedor de IA que hayas elegido.
+          Toda tu información (comidas, fotos, perfil y analíticas) se almacena en SQLite local en
+          tu teléfono. Al analizar un plato o consultar al Asesor, se envían al proveedor de IA que
+          hayas elegido la imagen/consulta junto con tus objetivos, parámetros de analítica y (si lo
+          activas en Analítica) tu perfil físico.
         </Text>
 
         <View style={styles.dangerActions}>

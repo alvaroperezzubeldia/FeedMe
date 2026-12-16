@@ -28,19 +28,22 @@ function buildClinicalContext(
   userProfile?: UserProfile | null
 ): string {
   const profileParts: string[] = [];
-  if (userProfile?.sex) {
-    profileParts.push(userProfile.sex === 'male' ? 'Hombre' : 'Mujer');
+  const allowProfileShare = userProfile?.shareWithAI !== false;
+  if (allowProfileShare) {
+    if (userProfile?.sex) {
+      profileParts.push(userProfile.sex === 'male' ? 'Hombre' : 'Mujer');
+    }
+    if (userProfile?.age) profileParts.push(`${userProfile.age} años`);
+    if (userProfile?.weightKg) profileParts.push(`${userProfile.weightKg} kg`);
+    if (userProfile?.heightCm) profileParts.push(`${userProfile.heightCm} cm`);
+    const bmi = computeBmi(userProfile);
+    if (bmi) profileParts.push(`IMC ${bmi.value} (${bmi.label})`);
   }
-  if (userProfile?.age) profileParts.push(`${userProfile.age} años`);
-  if (userProfile?.weightKg) profileParts.push(`${userProfile.weightKg} kg`);
-  if (userProfile?.heightCm) profileParts.push(`${userProfile.heightCm} cm`);
-  const bmi = computeBmi(userProfile);
-  if (bmi) profileParts.push(`IMC ${bmi.value} (${bmi.label})`);
 
   const profileLine =
     profileParts.length > 0
       ? `Perfil físico del usuario: ${profileParts.join(', ')}.`
-      : 'Perfil físico del usuario: no especificado.';
+      : 'Perfil físico del usuario: no compartido.';
 
   const extraMarkersText =
     labReport && labReport.extraMarkers && labReport.extraMarkers.length > 0
@@ -328,7 +331,7 @@ Devuelve EXACTAMENTE esta estructura JSON (usa números >= 0):
       }
     }
   ],
-  "newPreferences": ["Si el usuario menciona algo que NO le gusta comer, alergias, intolerancias o gustos duraderos (ej. 'No me gusta el brócoli', 'No come sardinas', 'Intolerante a la lactosa'), resúmelo en frases cortas aquí para recordarlo siempre. Si no menciona nada nuevo, devuelve []."],
+  "newPreferences": ["Incluye SOLO gustos, rechazos, alergias o intolerancias expresados explícitamente por el usuario en su nueva consulta actual (ej. 'No me gusta el brócoli', 'Intolerante a la lactosa'). NUNCA extraigas preferencias de la analítica ni de notas médicas. Si el usuario no menciona nada nuevo, devuelve []."],
   "offTopic": false
 }
 

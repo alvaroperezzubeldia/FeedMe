@@ -63,6 +63,7 @@ export default function LabsScreen() {
     userProfile.heightCm !== null ? String(userProfile.heightCm) : ''
   );
   const [age, setAge] = useState(userProfile.age !== null ? String(userProfile.age) : '');
+  const [shareProfileWithAI, setShareProfileWithAI] = useState(userProfile.shareWithAI !== false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [reportDate, setReportDate] = useState(() => toDateKey());
@@ -85,7 +86,14 @@ export default function LabsScreen() {
     setWeightKg(userProfile.weightKg !== null ? String(userProfile.weightKg) : '');
     setHeightCm(userProfile.heightCm !== null ? String(userProfile.heightCm) : '');
     setAge(userProfile.age !== null ? String(userProfile.age) : '');
-  }, [userProfile]);
+    setShareProfileWithAI(userProfile.shareWithAI !== false);
+  }, [
+    userProfile.sex,
+    userProfile.weightKg,
+    userProfile.heightCm,
+    userProfile.age,
+    userProfile.shareWithAI,
+  ]);
 
   const [extracting, setExtracting] = useState(false);
   const [lastLabMedia, setLastLabMedia] = useState<PreparedMedia | null>(null);
@@ -209,12 +217,15 @@ export default function LabsScreen() {
           weightKg: parseOptionalNumber(weightKg),
           heightCm: parseOptionalNumber(heightCm),
           age: parseOptionalNumber(age),
+          shareWithAI: shareProfileWithAI,
         },
         true
       );
       Alert.alert(
         'Perfil guardado',
-        'Tus datos físicos se tendrán en cuenta en tus calorías diarias, rangos de analítica y recomendaciones de la IA.'
+        shareProfileWithAI
+          ? 'Tus datos físicos se guardan en local y se usarán en tus calorías diarias, rangos de analítica y recomendaciones de la IA.'
+          : 'Tus datos físicos se guardan solo en local (IMC, calorías y rangos de analítica) sin enviarse a la IA.'
       );
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo guardar el perfil.');
@@ -457,6 +468,29 @@ export default function LabsScreen() {
             </Text>
           </View>
         )}
+
+        <Pressable
+          onPress={() => setShareProfileWithAI((v) => !v)}
+          style={[
+            styles.bmiStrip,
+            {
+              backgroundColor: palette.surfaceElevated,
+              borderWidth: 1,
+              borderColor: palette.border,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+            },
+          ]}>
+          <Ionicons
+            name={shareProfileWithAI ? 'checkbox' : 'square-outline'}
+            size={18}
+            color={shareProfileWithAI ? palette.primary : palette.textMuted}
+          />
+          <Text style={[styles.helperText, { color: palette.textSecondary, marginBottom: 0, flex: 1 }]}>
+            Compartir perfil físico con la IA (Escanear y Asesor) para personalizar respuestas
+          </Text>
+        </Pressable>
 
         <Pressable
           onPress={handleSaveProfile}

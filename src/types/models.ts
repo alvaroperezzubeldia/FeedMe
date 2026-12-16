@@ -13,6 +13,8 @@ export interface UserProfile {
   heightCm: number | null;
   sex: BiologicalSex | null;
   age: number | null;
+  /** Si es false, el perfil solo se usa en local (IMC/calorías/HDL) y no se envía en prompts de IA */
+  shareWithAI?: boolean;
 }
 
 export const EMPTY_USER_PROFILE: UserProfile = {
@@ -20,6 +22,7 @@ export const EMPTY_USER_PROFILE: UserProfile = {
   heightCm: null,
   sex: null,
   age: null,
+  shareWithAI: true,
 };
 
 export interface ExtraLabMarker {

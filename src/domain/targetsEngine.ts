@@ -44,6 +44,56 @@ export function estimateDailyCalories(profile: UserProfile | null | undefined): 
   return Math.min(3200, Math.max(1400, estimated));
 }
 
+export function getLowHdlThreshold(sex?: BiologicalSex | null): number {
+  return sex === 'female' ? 50 : 45;
+}
+
+/**
+ * Combina informes ordenados del más reciente al más antiguo para que un informe parcial
+ * (p. ej. solo ferritina o solo vitamina D) no borre valores clínicos recientes (como LDL alto)
+ * de analíticas anteriores.
+ */
+export function mergeLatestLabReports(reports: LabReport[]): LabReport | null {
+  if (!reports || reports.length === 0) return null;
+  if (reports.length === 1) return reports[0];
+
+  const newest = reports[0];
+  const pickLatest = <K extends keyof Pick<
+    LabReport,
+    'totalCholesterol' | 'ldl' | 'hdl' | 'triglycerides' | 'glucose' | 'hba1c' | 'vitaminD'
+  >>(
+    key: K
+  ): number | null => {
+    for (const r of reports) {
+      if (r[key] !== null && r[key] !== undefined) return r[key];
+    }
+    return null;
+  };
+
+  const mergedExtra: LabReport['extraMarkers'] = [];
+  const seenExtra = new Set<string>();
+  for (const r of reports) {
+    for (const m of r.extraMarkers ?? []) {
+      const normKey = m.name.trim().toLowerCase();
+      if (!normKey || seenExtra.has(normKey)) continue;
+      seenExtra.add(normKey);
+      mergedExtra.push(m);
+    }
+  }
+
+  return {
+    ...newest,
+    totalCholesterol: pickLatest('totalCholesterol'),
+    ldl: pickLatest('ldl'),
+    hdl: pickLatest('hdl'),
+    triglycerides: pickLatest('triglycerides'),
+    glucose: pickLatest('glucose'),
+    hba1c: pickLatest('hba1c'),
+    vitaminD: pickLatest('vitaminD'),
+    extraMarkers: mergedExtra,
+  };
+}
+
 export interface ClinicalPriority {
   id: string;
   label: string;
@@ -98,7 +148,7 @@ export function getClinicalFocus(
     });
   }
 
-  const lowHdlThreshold = profile?.sex === 'female' ? 50 : 40;
+  const lowHdlThreshold = getLowHdlThreshold(profile?.sex);
   if (report.hdl !== null && report.hdl < lowHdlThreshold) {
     highlightCholesterol = true;
     priorities.push({
@@ -286,7 +336,7 @@ export function computeTargetsFromLabReport(
   }
 
   // HDL ("colesterol bueno") ajustado por sexo
-  const lowHdlThreshold = profile?.sex === 'female' ? 50 : 45;
+  const lowHdlThreshold = getLowHdlThreshold(profile?.sex);
   if (report.hdl !== null && report.hdl < lowHdlThreshold) {
     rationale.push(
       `HDL bajo (${report.hdl} mg/dL): prioriza grasas insaturadas saludables (aceite de oliva virgen extra, nueces, pescado azul).`
@@ -357,7 +407,7 @@ export function classifyBiomarker(
       if (value < 130) return 'borderline';
       return 'high';
     case 'hdl': {
-      const lowLimit = sex === 'female' ? 50 : 40;
+      const lowLimit = getLowHdlThreshold(sex);
       if (value >= 60) return 'optimal';
       if (value >= lowLimit) return 'borderline';
       return 'high';
