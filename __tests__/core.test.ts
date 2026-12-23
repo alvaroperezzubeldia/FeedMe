@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { normalizeReportDate } from '../src/domain/dates';
 import { buildLabEvolutionSeries } from '../src/domain/labEvolution';
 import {
   evaluateMealImpact,
@@ -538,4 +539,11 @@ test('buildLabEvolutionSeries ordena cronológicamente, calcula deltas de mejora
   assert.equal(uric?.points.length, 2);
   assert.equal(uric?.delta?.diff, -1.1);
   assert.equal(uric?.delta?.improved, true);
+
+  // Normalización de fechas en formato español e ISO
+  assert.equal(normalizeReportDate('15/03/2024'), '2024-03-15');
+  assert.equal(normalizeReportDate('3-5-2023'), '2023-05-03');
+  assert.equal(normalizeReportDate('2024-3-5'), '2024-03-05');
+  assert.equal(normalizeReportDate('2025-11-20'), '2025-11-20');
+  assert.equal(normalizeReportDate('fecha invalida'), null);
 });

@@ -12,7 +12,7 @@ import {
   type NutritionFacts,
   type TrafficLight,
 } from '../../types/models';
-import { toDateKey } from '../../domain/dates';
+import { normalizeReportDate, toDateKey } from '../../domain/dates';
 
 /**
  * Extrae el primer objeto JSON válido de una respuesta de texto que pueda incluir
@@ -251,7 +251,7 @@ export function parseBloodReportResponse(rawText: string): LabReportInput {
   }
   const obj = parsed as Record<string, unknown>;
   const rawDate = typeof obj.reportDate === 'string' ? obj.reportDate.trim() : '';
-  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : toDateKey();
+  const validDate = normalizeReportDate(rawDate) ?? toDateKey();
 
   return {
     reportDate: validDate,

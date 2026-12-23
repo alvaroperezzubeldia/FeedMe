@@ -16,7 +16,7 @@ import {
 import { Card } from '@/src/components/Card';
 import { LabEvolutionChart } from '@/src/components/LabEvolutionChart';
 import { useFeedMe } from '@/src/context/FeedMeContext';
-import { toDateKey } from '@/src/domain/dates';
+import { normalizeReportDate, toDateKey } from '@/src/domain/dates';
 import {
   classifyBiomarker,
   computeBmi,
@@ -99,6 +99,7 @@ export default function LabsScreen() {
   const [extracting, setExtracting] = useState(false);
   const [lastLabMedia, setLastLabMedia] = useState<PreparedMedia | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [pendingExtractedDate, setPendingExtractedDate] = useState<string | null>(null);
   const [savingReport, setSavingReport] = useState(false);
 
   const [editingTargets, setEditingTargets] = useState(false);
@@ -130,7 +131,8 @@ export default function LabsScreen() {
         mimeType: prepared.mimeType,
       });
 
-      setReportDate(extracted.reportDate || toDateKey());
+      const extractedDate = normalizeReportDate(extracted.reportDate) ?? toDateKey();
+      setReportDate(extractedDate);
       setTotalCholesterol(
         extracted.totalCholesterol !== null ? String(extracted.totalCholesterol) : ''
       );
@@ -142,10 +144,25 @@ export default function LabsScreen() {
       setVitaminD(extracted.vitaminD !== null ? String(extracted.vitaminD) : '');
       setExtraMarkers(extracted.extraMarkers ?? []);
       setNotes(extracted.notes || '');
+      setPendingExtractedDate(extractedDate);
+
+      const extractedPayload = {
+        ...extracted,
+        reportDate: extractedDate,
+      };
 
       Alert.alert(
         'Datos extraídos',
-        'Revisa los valores en el formulario y pulsa "Guardar informe" para actualizar tus objetivos diarios.'
+        `Se han leído los parámetros del informe (${extractedDate}). ¿Quieres guardarlo ya en tu historial y gráfica o revisarlo primero?`,
+        [
+          { text: 'Revisar primero', style: 'cancel' },
+          {
+            text: 'Guardar ahora',
+            onPress: () => {
+              void persistReport(extractedPayload);
+            },
+          },
+        ]
       );
     } catch (e) {
       setExtractError(
@@ -255,20 +272,18 @@ export default function LabsScreen() {
     setExtraValue('');
   };
 
-  const handleSaveReport = async () => {
-    const parsed = {
-      reportDate: /^\d{4}-\d{2}-\d{2}$/.test(reportDate.trim()) ? reportDate.trim() : toDateKey(),
-      totalCholesterol: parseOptionalNumber(totalCholesterol),
-      ldl: parseOptionalNumber(ldl),
-      hdl: parseOptionalNumber(hdl),
-      triglycerides: parseOptionalNumber(triglycerides),
-      glucose: parseOptionalNumber(glucose),
-      hba1c: parseOptionalNumber(hba1c),
-      vitaminD: parseOptionalNumber(vitaminD),
-      extraMarkers,
-      notes: notes.trim(),
-    };
-
+  const persistReport = async (parsed: {
+    reportDate: string;
+    totalCholesterol: number | null;
+    ldl: number | null;
+    hdl: number | null;
+    triglycerides: number | null;
+    glucose: number | null;
+    hba1c: number | null;
+    vitaminD: number | null;
+    extraMarkers: ExtraLabMarker[];
+    notes: string;
+  }) => {
     const hasAnyValue =
       parsed.totalCholesterol !== null ||
       parsed.ldl !== null ||
@@ -291,6 +306,7 @@ export default function LabsScreen() {
     setSavingReport(true);
     try {
       await addLabReport(parsed, true);
+      setReportDate(toDateKey());
       setTotalCholesterol('');
       setLdl('');
       setHdl('');
@@ -300,10 +316,11 @@ export default function LabsScreen() {
       setVitaminD('');
       setExtraMarkers([]);
       setNotes('');
+      setPendingExtractedDate(null);
       Alert.alert(
         isHistorical ? 'Analítica histórica guardada' : 'Analítica guardada',
         isHistorical
-          ? `Se ha añadido el informe del ${parsed.reportDate} a tu gráfica de evolución. Tus objetivos diarios siguen ajustados a tu analítica más reciente (${currentNewestDate}).`
+          ? `Se ha añadido el informe del ${parsed.reportDate} a tu historial y gráfica de evolución. Tus objetivos diarios siguen ajustados a tu analítica más reciente (${currentNewestDate}).`
           : 'Tus objetivos diarios se han actualizado según tu analítica más reciente.'
       );
     } catch (e) {
@@ -311,6 +328,29 @@ export default function LabsScreen() {
     } finally {
       setSavingReport(false);
     }
+  };
+
+  const handleSaveReport = async () => {
+    const normalizedDate = normalizeReportDate(reportDate);
+    if (!normalizedDate) {
+      Alert.alert(
+        'Fecha no válida',
+        'Usa el formato AAAA-MM-DD o DD/MM/AAAA (por ejemplo 2024-03-15 o 15/03/2024).'
+      );
+      return;
+    }
+    await persistReport({
+      reportDate: normalizedDate,
+      totalCholesterol: parseOptionalNumber(totalCholesterol),
+      ldl: parseOptionalNumber(ldl),
+      hdl: parseOptionalNumber(hdl),
+      triglycerides: parseOptionalNumber(triglycerides),
+      glucose: parseOptionalNumber(glucose),
+      hba1c: parseOptionalNumber(hba1c),
+      vitaminD: parseOptionalNumber(vitaminD),
+      extraMarkers,
+      notes: notes.trim(),
+    });
   };
 
   const handleSaveManualTargets = async () => {
@@ -551,6 +591,32 @@ export default function LabsScreen() {
               style={[styles.importBtn, { backgroundColor: palette.primarySoft }]}>
               <Ionicons name="document-text-outline" size={20} color={palette.primary} />
               <Text style={[styles.importBtnText, { color: palette.primary }]}>PDF</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {pendingExtractedDate && !extracting && (
+          <View
+            style={{
+              marginTop: 12,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: palette.greenSoft,
+            }}>
+            <Text style={{ color: palette.green, fontSize: 12.5, lineHeight: 18, fontWeight: '600', marginBottom: 8 }}>
+              Informe extraído ({pendingExtractedDate}) pendiente de guardar en tu historial y gráfica.
+            </Text>
+            <Pressable
+              onPress={handleSaveReport}
+              disabled={savingReport}
+              style={[styles.primaryBtn, { backgroundColor: palette.primary, marginTop: 0 }]}>
+              {savingReport ? (
+                <ActivityIndicator size="small" color={palette.primaryText} />
+              ) : (
+                <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+                  Guardar informe ahora
+                </Text>
+              )}
             </Pressable>
           </View>
         )}
@@ -919,7 +985,14 @@ export default function LabsScreen() {
             <ActivityIndicator size="small" color={palette.primaryText} />
           ) : (
             <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
-              Guardar informe y recalcular objetivos
+              {(() => {
+                const norm = normalizeReportDate(reportDate);
+                const newest = labReports[0]?.reportDate;
+                if (norm && newest && norm.localeCompare(newest) < 0) {
+                  return `Guardar analítica histórica (${norm})`;
+                }
+                return 'Guardar informe y actualizar objetivos';
+              })()}
             </Text>
           )}
         </Pressable>
