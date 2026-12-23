@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { buildLabEvolutionSeries } from '../src/domain/labEvolution';
 import {
   evaluateMealImpact,
   nutritionForGrams,
@@ -460,4 +461,81 @@ test('HDL bajo unificado, mergeLatestLabReports conserva prioridades previas y p
   assert.equal(parsed.extraMarkers[0].value, 0.87);
   assert.equal(parsed.extraMarkers[1].value, 2.45);
   assert.equal(parsed.extraMarkers[2].value, 0);
+});
+
+test('buildLabEvolutionSeries ordena cronológicamente, calcula deltas de mejora y prioriza parámetros alterados', () => {
+  // Entrada ordenada del más reciente al más antiguo (como devuelve SQLite)
+  const series = buildLabEvolutionSeries(
+    [
+      {
+        id: 3,
+        reportDate: '2026-12-10',
+        totalCholesterol: 215,
+        ldl: 132,
+        hdl: 52,
+        triglycerides: 115,
+        glucose: 92,
+        hba1c: null,
+        vitaminD: 28,
+        extraMarkers: [
+          { name: 'Ácido úrico', value: 6.4, unit: 'mg/dL', status: 'normal', dietaryNote: '' },
+        ],
+        notes: 'Control 2026',
+        createdAt: '2026-12-10T10:00:00Z',
+      },
+      {
+        id: 1,
+        reportDate: '2024-03-15',
+        totalCholesterol: 252,
+        ldl: 168,
+        hdl: 46,
+        triglycerides: 140,
+        glucose: 95,
+        hba1c: null,
+        vitaminD: 16,
+        extraMarkers: [
+          { name: 'Ácido úrico', value: 7.5, unit: 'mg/dL', status: 'high', dietaryNote: '' },
+        ],
+        notes: 'Control 2024',
+        createdAt: '2024-03-15T10:00:00Z',
+      },
+      {
+        id: 2,
+        reportDate: '2025-04-20',
+        totalCholesterol: 230,
+        ldl: 148,
+        hdl: 49,
+        triglycerides: 128,
+        glucose: 94,
+        hba1c: null,
+        vitaminD: 21,
+        extraMarkers: [],
+        notes: 'Control 2025',
+        createdAt: '2025-04-20T10:00:00Z',
+      },
+    ],
+    'male'
+  );
+
+  // LDL debe ser el parámetro principal (baseWeight más alto + alterado + 3 puntos)
+  assert.equal(series[0].key, 'ldl');
+  assert.equal(
+    series[0].points.map((p) => p.date).join(','),
+    '2024-03-15,2025-04-20,2026-12-10'
+  );
+  assert.equal(series[0].delta?.diff, -16);
+  assert.equal(series[0].delta?.improved, true);
+
+  // Vitamina D subió de 21 a 28 → mejora (higher_is_better)
+  const vitD = series.find((s) => s.key === 'vitaminD');
+  assert.ok(vitD);
+  assert.equal(vitD?.delta?.diff, 7);
+  assert.equal(vitD?.delta?.improved, true);
+
+  // Extra marker (Ácido úrico) agrupa puntos entre 2024 y 2026
+  const uric = series.find((s) => s.key === 'extra_ácido úrico');
+  assert.ok(uric);
+  assert.equal(uric?.points.length, 2);
+  assert.equal(uric?.delta?.diff, -1.1);
+  assert.equal(uric?.delta?.improved, true);
 });

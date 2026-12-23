@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { Card } from '@/src/components/Card';
+import { LabEvolutionChart } from '@/src/components/LabEvolutionChart';
 import { useFeedMe } from '@/src/context/FeedMeContext';
 import { toDateKey } from '@/src/domain/dates';
 import {
@@ -283,6 +284,10 @@ export default function LabsScreen() {
       return;
     }
 
+    const currentNewestDate = labReports[0]?.reportDate ?? null;
+    const isHistorical =
+      currentNewestDate !== null && parsed.reportDate.localeCompare(currentNewestDate) < 0;
+
     setSavingReport(true);
     try {
       await addLabReport(parsed, true);
@@ -295,7 +300,12 @@ export default function LabsScreen() {
       setVitaminD('');
       setExtraMarkers([]);
       setNotes('');
-      Alert.alert('Analítica guardada', 'Tus objetivos diarios se han actualizado según tus parámetros.');
+      Alert.alert(
+        isHistorical ? 'Analítica histórica guardada' : 'Analítica guardada',
+        isHistorical
+          ? `Se ha añadido el informe del ${parsed.reportDate} a tu gráfica de evolución. Tus objetivos diarios siguen ajustados a tu analítica más reciente (${currentNewestDate}).`
+          : 'Tus objetivos diarios se han actualizado según tu analítica más reciente.'
+      );
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo guardar el informe.');
     } finally {
@@ -511,8 +521,8 @@ export default function LabsScreen() {
           Importar informe de sangre con IA
         </Text>
         <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          Haz una foto o sube el PDF de tu analítica. La IA rellenará los campos para que los
-          revises antes de guardar.
+          Haz una foto o sube el PDF de tu analítica actual o de años anteriores. La IA rellenará la
+          fecha y los parámetros para que los revises antes de guardar.
         </Text>
 
         {extracting ? (
@@ -1131,17 +1141,38 @@ export default function LabsScreen() {
 
       {labReports.length > 0 && (
         <Card>
+          <LabEvolutionChart reports={labReports} sex={userProfile.sex} />
+        </Card>
+      )}
+
+      {labReports.length > 0 && (
+        <Card>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
             Historial de analíticas ({labReports.length})
           </Text>
-          {labReports.map((report) => (
+          {labReports.map((report, index) => (
             <View
               key={report.id}
               style={[styles.historyItem, { borderTopColor: palette.border }]}>
               <View style={styles.titleRow}>
-                <Text style={[styles.historyDate, { color: palette.text }]}>
-                  {report.reportDate}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[styles.historyDate, { color: palette.text }]}>
+                    {report.reportDate}
+                  </Text>
+                  {index === 0 && (
+                    <View
+                      style={{
+                        backgroundColor: palette.greenSoft,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                      }}>
+                      <Text style={{ color: palette.green, fontSize: 11, fontWeight: '700' }}>
+                        Más reciente · Activa
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 <Pressable onPress={() => handleDeleteReport(report)}>
                   <Ionicons name="trash-outline" size={18} color={palette.textMuted} />
                 </Pressable>

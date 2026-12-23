@@ -209,7 +209,7 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   const addLabReport = useCallback(
     async (input: LabReportInput, recalculateTargets = true) => {
       await enqueueClinical(async () => {
-        await insertLabReport(input);
+        const inserted = await insertLabReport(input);
         const [reports, freshProfile] = await Promise.all([listLabReports(), getUserProfile()]);
         setLabReports(reports);
         if (recalculateTargets) {
@@ -217,8 +217,16 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
             mergeLatestLabReports(reports),
             freshProfile
           );
-          await saveDailyTargets(computed);
-          setTargets(computed);
+          const isNewest = reports[0]?.id === inserted.id;
+          if (isNewest) {
+            await saveDailyTargets(computed);
+            setTargets(computed);
+          } else {
+            const updated = await saveDailyTargetsIfAuto(computed);
+            if (updated) {
+              setTargets(computed);
+            }
+          }
         }
       });
     },
