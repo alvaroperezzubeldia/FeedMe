@@ -248,8 +248,7 @@ export default function TodayDashboardScreen() {
           infoText="Energía total estimada de las comidas registradas hoy, calibrada según tu perfil físico (peso, altura y sexo) si lo has rellenado en Analítica."
         />
 
-        {(!focus.highlightCholesterol || !focus.highlightVitaminD || !focus.highlightNaturalSugar) && (
-          <>
+        <>
             <Pressable
               onPress={() => setShowAllNutrients((prev) => !prev)}
               style={styles.toggleSecondaryBtn}>
@@ -299,10 +298,26 @@ export default function TodayDashboardScreen() {
                     infoText="Presentes de forma natural en fruta entera, verduras y lácteos sin azúcar. No cuentan contra tu límite estricto de azúcares añadidos."
                   />
                 )}
+                <NutrientBar
+                  label="Proteínas"
+                  current={totalsForSelectedDate.proteinG}
+                  target={targets.minProteinG}
+                  unit="g"
+                  mode="min"
+                  tone="lavender"
+                  infoText="Mínimo diario recomendado (0,8 g/kg de peso corporal). La proteína es clave para mantener masa muscular, saciedad y la reparación tisular. Fuentes: carnes magras, pescado, legumbres, huevos y lácteos."
+                />
+                <NutrientBar
+                  label="Sodio"
+                  current={totalsForSelectedDate.sodiumMg}
+                  target={targets.maxSodiumMg}
+                  unit="mg"
+                  mode="max"
+                  infoText="El exceso de sodio favorece la hipertensión arterial y empeora el perfil cardiovascular. Límite diario recomendado por la OMS: 2000 mg. Principal fuente: sal añadida, embutidos y alimentos procesados."
+                />
               </View>
             )}
           </>
-        )}
 
         <Pressable
           onPress={() => router.push('/(tabs)/scan')}

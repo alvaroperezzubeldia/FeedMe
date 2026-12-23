@@ -120,6 +120,13 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   } catch {
     // la columna ya existe
   }
+  try {
+    await db.execAsync(
+      `ALTER TABLE daily_targets ADD COLUMN min_protein_g REAL NOT NULL DEFAULT 50;`
+    );
+  } catch {
+    // la columna ya existe
+  }
 
   return db;
 }

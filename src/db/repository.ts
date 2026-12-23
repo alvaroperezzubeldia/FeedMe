@@ -161,6 +161,7 @@ interface DailyTargetsRow {
   min_fiber_g: number;
   min_vitamin_d_mcg: number | null;
   max_sodium_mg: number;
+  min_protein_g: number | null;
   target_calories: number;
   source: string;
   rationale_json: string;
@@ -187,6 +188,7 @@ export async function getDailyTargets(): Promise<DailyTargets | null> {
     minFiberG: row.min_fiber_g,
     minVitaminDMcg: row.min_vitamin_d_mcg ?? 15,
     maxSodiumMg: row.max_sodium_mg,
+    minProteinG: row.min_protein_g ?? 50,
     targetCalories: row.target_calories,
     source: row.source === 'manual' ? 'manual' : 'auto',
     rationale,
@@ -199,9 +201,9 @@ export async function saveDailyTargets(targets: DailyTargets): Promise<void> {
   await db.runAsync(
     `INSERT OR REPLACE INTO daily_targets (
       id, max_saturated_fat_g, max_trans_fat_g, max_sugar_g,
-      max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, target_calories,
+      max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, min_protein_g, target_calories,
       source, rationale_json, updated_at
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     targets.maxSaturatedFatG,
     targets.maxTransFatG,
     targets.maxSugarG,
@@ -209,6 +211,7 @@ export async function saveDailyTargets(targets: DailyTargets): Promise<void> {
     targets.minFiberG,
     targets.minVitaminDMcg,
     targets.maxSodiumMg,
+    targets.minProteinG,
     targets.targetCalories,
     targets.source,
     JSON.stringify(targets.rationale),
@@ -231,9 +234,9 @@ export async function saveDailyTargetsIfAuto(targets: DailyTargets): Promise<boo
       await db.runAsync(
         `INSERT OR REPLACE INTO daily_targets (
           id, max_saturated_fat_g, max_trans_fat_g, max_sugar_g,
-          max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, target_calories,
+          max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, min_protein_g, target_calories,
           source, rationale_json, updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         targets.maxSaturatedFatG,
         targets.maxTransFatG,
         targets.maxSugarG,
@@ -241,6 +244,7 @@ export async function saveDailyTargetsIfAuto(targets: DailyTargets): Promise<boo
         targets.minFiberG,
         targets.minVitaminDMcg,
         targets.maxSodiumMg,
+        targets.minProteinG,
         targets.targetCalories,
         targets.source,
         JSON.stringify(targets.rationale),
@@ -468,9 +472,9 @@ export async function saveUserProfileAndSyncTargets(
         await db.runAsync(
           `INSERT OR REPLACE INTO daily_targets (
             id, max_saturated_fat_g, max_trans_fat_g, max_sugar_g,
-            max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, target_calories,
+            max_cholesterol_mg, min_fiber_g, min_vitamin_d_mcg, max_sodium_mg, min_protein_g, target_calories,
             source, rationale_json, updated_at
-          ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           computed.maxSaturatedFatG,
           computed.maxTransFatG,
           computed.maxSugarG,
@@ -478,6 +482,7 @@ export async function saveUserProfileAndSyncTargets(
           computed.minFiberG,
           computed.minVitaminDMcg,
           computed.maxSodiumMg,
+          computed.minProteinG,
           computed.targetCalories,
           computed.source,
           JSON.stringify(computed.rationale),

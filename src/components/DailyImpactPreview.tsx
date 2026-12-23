@@ -58,6 +58,22 @@ export function DailyImpactPreview({
       mode: 'min' as const,
     },
     {
+      label: 'Proteínas',
+      before: current.proteinG,
+      after: current.proteinG + addition.proteinG,
+      target: targets.minProteinG,
+      unit: 'g',
+      mode: 'min' as const,
+    },
+    {
+      label: 'Sodio',
+      before: current.sodiumMg,
+      after: current.sodiumMg + addition.sodiumMg,
+      target: targets.maxSodiumMg,
+      unit: 'mg',
+      mode: 'max' as const,
+    },
+    {
       label: 'Vitamina D',
       before: current.vitaminDMcg ?? 0,
       after: (current.vitaminDMcg ?? 0) + (addition.vitaminDMcg ?? 0),

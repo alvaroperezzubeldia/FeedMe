@@ -61,9 +61,9 @@ function buildClinicalContext(
     ? `Analítica del usuario (${labReport.reportDate}): Colesterol total=${labReport.totalCholesterol ?? 'N/D'} mg/dL, LDL=${labReport.ldl ?? 'N/D'} mg/dL, HDL=${labReport.hdl ?? 'N/D'} mg/dL, Triglicéridos=${labReport.triglycerides ?? 'N/D'} mg/dL, Glucosa=${labReport.glucose ?? 'N/D'} mg/dL, HbA1c=${labReport.hba1c ?? 'N/D'}%, Vitamina D (25-OH)=${labReport.vitaminD ?? 'N/D'} ng/mL.${extraMarkersText}`
     : 'El usuario aún no ha cargado su analítica de sangre; aplica criterios preventivos de control de colesterol y azúcares.';
 
-  const targetSummary = `Objetivos diarios del usuario: grasas saturadas ≤ ${targets.maxSaturatedFatG}g, grasas trans = 0g, azúcares añadidos/libres ≤ ${targets.maxSugarG}g (solo añadidos y libres, NO fruta entera), colesterol dietético ≤ ${targets.maxCholesterolMg}mg, fibra ≥ ${targets.minFiberG}g, vitamina D ≥ ${targets.minVitaminDMcg} µg, sodio ≤ ${targets.maxSodiumMg}mg, calorías ~${targets.targetCalories} kcal.`;
+  const targetSummary = `Objetivos diarios del usuario: grasas saturadas ≤ ${targets.maxSaturatedFatG}g, grasas trans = 0g, azúcares añadidos/libres ≤ ${targets.maxSugarG}g (solo añadidos y libres, NO fruta entera), colesterol dietético ≤ ${targets.maxCholesterolMg}mg, fibra ≥ ${targets.minFiberG}g, proteínas ≥ ${targets.minProteinG}g, vitamina D ≥ ${targets.minVitaminDMcg} µg, sodio ≤ ${targets.maxSodiumMg}mg, calorías ~${targets.targetCalories} kcal.`;
 
-  const todaySummary = `Lleva consumido ese día: grasas saturadas ${consumedToday.saturatedFatG}g, azúcares añadidos/libres ${consumedToday.addedSugarG ?? 0}g, azúcares naturales ${consumedToday.naturalSugarG ?? 0}g, fibra ${consumedToday.fiberG}g, vitamina D ${consumedToday.vitaminDMcg ?? 0} µg, calorías ${consumedToday.calories} kcal.`;
+  const todaySummary = `Lleva consumido ese día: grasas saturadas ${consumedToday.saturatedFatG}g, azúcares añadidos/libres ${consumedToday.addedSugarG ?? 0}g, azúcares naturales ${consumedToday.naturalSugarG ?? 0}g, fibra ${consumedToday.fiberG}g, proteínas ${consumedToday.proteinG}g, sodio ${consumedToday.sodiumMg}mg, vitamina D ${consumedToday.vitaminDMcg ?? 0} µg, calorías ${consumedToday.calories} kcal.`;
 
   return `${profileLine}\n${labSummary}\n${targetSummary}\n${todaySummary}`;
 }
