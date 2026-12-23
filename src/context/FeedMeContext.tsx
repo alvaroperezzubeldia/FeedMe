@@ -21,6 +21,7 @@ import {
 } from '@/src/db/repository';
 import { toDateKey } from '@/src/domain/dates';
 import {
+  computeProteinTarget,
   computeTargetsFromLabReport,
   DEFAULT_TARGETS,
   mergeLatestLabReports,
@@ -157,7 +158,22 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
     setUserProfile(profile);
     setLabReports(reports);
     const effectiveReport = mergeLatestLabReports(reports);
-    setTargets(savedTargets ?? computeTargetsFromLabReport(effectiveReport, profile));
+
+    let activeTargets: DailyTargets = savedTargets ?? computeTargetsFromLabReport(effectiveReport, profile);
+
+    // Si hay fila «auto» previa, puede que min_protein_g valga 50 (valor por defecto
+    // de la migración) aunque el perfil tenga un peso que daría más. Se parchea solo
+    // ese campo para no pisar los demás valores clínicos ya calculados.
+    if (savedTargets?.source === 'auto') {
+      const freshProtein = computeProteinTarget(profile);
+      if (freshProtein !== savedTargets.minProteinG) {
+        const patched: DailyTargets = { ...savedTargets, minProteinG: freshProtein };
+        await saveDailyTargets(patched);
+        activeTargets = patched;
+      }
+    }
+
+    setTargets(activeTargets);
     setSavedFoods(foods);
     await loadMeals(selectedDate);
     setReady(true);

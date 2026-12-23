@@ -127,6 +127,12 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   } catch {
     // la columna ya existe
   }
+  // Verificar que la columna existe efectivamente (el ALTER TABLE puede haber fallado
+  // en silencio por un motivo distinto de «columna duplicada»).
+  const targetsCols = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(daily_targets)`);
+  if (!targetsCols.some((c) => c.name === 'min_protein_g')) {
+    throw new Error('Schema migration failed: min_protein_g column missing from daily_targets');
+  }
 
   return db;
 }
