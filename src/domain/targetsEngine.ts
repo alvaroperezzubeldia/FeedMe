@@ -8,6 +8,7 @@ export const DEFAULT_TARGETS: DailyTargets = {
   minFiberG: 28,
   minVitaminDMcg: 15,
   maxSodiumMg: 2000,
+  minProteinG: 50,
   targetCalories: 2000,
   source: 'auto',
   rationale: [
@@ -19,6 +20,11 @@ export const DEFAULT_TARGETS: DailyTargets = {
 export interface BmiResult {
   value: number;
   label: string;
+}
+
+/** Mínimo diario de proteínas (g) calculado a partir del peso corporal (OMS 0,8 g/kg). */
+export function computeProteinTarget(profile: UserProfile | null | undefined): number {
+  return profile?.weightKg ? Math.max(50, Math.round(0.8 * profile.weightKg)) : 50;
 }
 
 export function computeBmi(profile: UserProfile | null | undefined): BmiResult | null {
@@ -229,6 +235,7 @@ export function computeTargetsFromLabReport(
 
   if (!report) {
     const baseCal = estimatedCalories ?? DEFAULT_TARGETS.targetCalories;
+    const baseProtein = computeProteinTarget(profile);
     const rationale = [...DEFAULT_TARGETS.rationale];
     if (estimatedCalories && bmi) {
       rationale.push(
@@ -238,6 +245,7 @@ export function computeTargetsFromLabReport(
     return {
       ...DEFAULT_TARGETS,
       targetCalories: baseCal,
+      minProteinG: baseProtein,
       rationale,
       updatedAt: now,
     };
@@ -250,6 +258,7 @@ export function computeTargetsFromLabReport(
   let minFiberG = 28;
   let minVitaminDMcg = 15;
   const maxSodiumMg = 2000;
+  const minProteinG = computeProteinTarget(profile);
   const targetCalories = estimatedCalories ?? 2000;
   const rationale: string[] = [];
 
@@ -382,6 +391,7 @@ export function computeTargetsFromLabReport(
     minFiberG,
     minVitaminDMcg,
     maxSodiumMg,
+    minProteinG,
     targetCalories,
     source: 'auto',
     rationale,

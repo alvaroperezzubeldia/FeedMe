@@ -58,6 +58,7 @@ export interface DailyTargets {
   minFiberG: number;
   minVitaminDMcg: number;
   maxSodiumMg: number;
+  minProteinG: number;
   targetCalories: number;
   source: 'auto' | 'manual';
   rationale: string[];
