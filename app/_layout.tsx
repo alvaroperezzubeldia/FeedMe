@@ -1,6 +1,7 @@
 import { useFonts } from 'expo-font';
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 
@@ -52,16 +53,21 @@ function RootLayoutNav() {
   return (
     <FeedMeProvider>
       <ThemeProvider value={FeedMeNavTheme}>
-        <Stack screenOptions={{ contentStyle: { backgroundColor: '#FAF8F5' } }}>
+        <StatusBar style="dark" />
+        <Stack
+          screenOptions={{
+            contentStyle: { backgroundColor: '#FAF8F5' },
+            statusBarStyle: 'dark',
+          }}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
             name="meal/[id]"
             options={{
               title: 'Detalle de comida',
               headerBackTitle: 'Atrás',
-              headerStyle: { backgroundColor: '#FAF8F5' },
+              headerStyle: { backgroundColor: '#FFFFFF' },
               headerTintColor: '#232B27',
-              headerShadowVisible: false,
+              headerShadowVisible: true,
             }}
           />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
