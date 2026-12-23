@@ -22,7 +22,9 @@ export default function TabLayout() {
           borderTopColor: palette.border,
         },
         headerStyle: {
-          backgroundColor: palette.background,
+          backgroundColor: palette.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: palette.border,
         },
         headerTitleStyle: {
           fontWeight: '700',
