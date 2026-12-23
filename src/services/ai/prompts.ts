@@ -360,7 +360,7 @@ Conversiones de unidades si fuera necesario:
 
 Estructura JSON exacta:
 {
-  "reportDate": "YYYY-MM-DD (fecha del análisis si aparece, o null)",
+  "reportDate": "YYYY-MM-DD (fecha original de extracción o emisión del informe; muy importante conservar el año original si es de años anteriores, o null si no aparece)",
   "totalCholesterol": numero o null,
   "ldl": numero o null,
   "hdl": numero o null,
