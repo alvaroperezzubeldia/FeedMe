@@ -16,6 +16,7 @@ import {
 import { Card } from '@/src/components/Card';
 import { useFeedMe } from '@/src/context/FeedMeContext';
 import { toDateKey } from '@/src/domain/dates';
+import { exportLabsToPdf } from '@/src/domain/labPdfExport';
 import {
   classifyBiomarker,
   computeBmi,
@@ -99,6 +100,7 @@ export default function LabsScreen() {
   const [lastLabMedia, setLastLabMedia] = useState<PreparedMedia | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [savingReport, setSavingReport] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const [editingTargets, setEditingTargets] = useState(false);
   const [tSatFat, setTSatFat] = useState(String(targets.maxSaturatedFatG));
@@ -328,6 +330,31 @@ export default function LabsScreen() {
         onPress: () => removeLabReport(report.id),
       },
     ]);
+  };
+
+  const handleExportPdf = async () => {
+    if (labReports.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const result = await exportLabsToPdf({
+        reports: labReports,
+        targets,
+        userProfile,
+      });
+      if (!result.shared) {
+        Alert.alert(
+          'PDF generado',
+          'El informe PDF se ha creado, pero la opción de compartir no está disponible en este dispositivo.'
+        );
+      }
+    } catch (e) {
+      Alert.alert(
+        'Error al exportar',
+        e instanceof Error ? e.message : 'No se pudo generar el informe PDF.'
+      );
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const renderBiomarkerPill = (
@@ -1131,9 +1158,36 @@ export default function LabsScreen() {
 
       {labReports.length > 0 && (
         <Card>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            Historial de analíticas ({labReports.length})
-          </Text>
+          <View style={[styles.titleRow, { gap: 8 }]}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: palette.text, marginBottom: 0, flex: 1 },
+              ]}>
+              Historial de analíticas ({labReports.length})
+            </Text>
+            <Pressable
+              onPress={handleExportPdf}
+              disabled={exportingPdf}
+              accessibilityRole="button"
+              accessibilityLabel="Exportar historial de analíticas en PDF"
+              style={[
+                styles.exportPdfBtn,
+                {
+                  backgroundColor: palette.primarySoft,
+                  opacity: exportingPdf ? 0.65 : 1,
+                },
+              ]}>
+              {exportingPdf ? (
+                <ActivityIndicator size="small" color={palette.primary} />
+              ) : (
+                <Ionicons name="document-text-outline" size={15} color={palette.primary} />
+              )}
+              <Text style={[styles.exportPdfBtnText, { color: palette.primary }]}>
+                {exportingPdf ? 'Generando...' : 'Exportar PDF'}
+              </Text>
+            </Pressable>
+          </View>
           {labReports.map((report) => (
             <View
               key={report.id}
@@ -1273,6 +1327,18 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingTop: 12,
     marginTop: 12,
+  },
+  exportPdfBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  exportPdfBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   historyDate: { fontSize: 14, fontWeight: '700' },
   pillsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },

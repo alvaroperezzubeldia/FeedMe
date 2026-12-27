@@ -350,6 +350,19 @@ export async function listMealsByDate(dateKey: string): Promise<MealLog[]> {
   return rows.map(mapMealRow);
 }
 
+export async function listMealsByDateRange(
+  startDateKey: string,
+  endDateKey: string
+): Promise<MealLog[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<MealLogRow>(
+    `SELECT * FROM meal_logs WHERE date_key >= ? AND date_key <= ? ORDER BY date_key ASC, logged_at ASC`,
+    startDateKey,
+    endDateKey
+  );
+  return rows.map(mapMealRow);
+}
+
 export async function getMealById(id: number): Promise<MealLog | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<MealLogRow>(

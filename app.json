@@ -44,7 +44,8 @@
           "photosPermission": "FeedMe necesita acceso a tu galería para analizar fotos de comidas, etiquetas y analíticas.",
           "cameraPermission": "FeedMe necesita acceso a la cámara para fotografiar platos, etiquetas nutricionales e informes."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { buildLabsPdfHtml } from '../src/domain/labPdfExport';
 import {
   evaluateMealImpact,
   nutritionForGrams,
@@ -15,13 +16,14 @@ import {
   getClinicalFocus,
   mergeLatestLabReports,
 } from '../src/domain/targetsEngine';
+import { computeWeeklySummary } from '../src/domain/weeklySummary';
 import {
   extractJsonFromText,
   parseAdvisorResponse,
   parseBloodReportResponse,
   parseFoodAnalysisResponse,
 } from '../src/services/ai/parsers';
-import { EMPTY_NUTRITION } from '../src/types/models';
+import { EMPTY_NUTRITION, type LabReport, type MealLog } from '../src/types/models';
 
 test('computeTargetsFromLabReport restringe grasas saturadas con LDL elevado y sube Vitamina D si está baja', () => {
   const targets = computeTargetsFromLabReport({
@@ -460,4 +462,217 @@ test('HDL bajo unificado, mergeLatestLabReports conserva prioridades previas y p
   assert.equal(parsed.extraMarkers[0].value, 0.87);
   assert.equal(parsed.extraMarkers[1].value, 2.45);
   assert.equal(parsed.extraMarkers[2].value, 0);
+});
+
+function makeTestMeal(id: number, dateKey: string, nutrients: Partial<typeof EMPTY_NUTRITION>): MealLog {
+  return {
+    id,
+    loggedAt: `${dateKey}T13:00:00.000Z`,
+    dateKey,
+    kind: 'dish',
+    name: `Comida ${id}`,
+    brand: null,
+    imageUri: null,
+    servingDescription: '1 ración',
+    servingMultiplier: 1,
+    consumedGrams: 300,
+    nutrients: { ...EMPTY_NUTRITION, ...nutrients },
+    verdict: 'green',
+    verdictReason: '',
+    recommendation: '',
+    ingredients: [],
+    warnings: [],
+  };
+}
+
+test('computeWeeklySummary construye ventana de 7 días, promedios sobre días registrados y cumplimiento', () => {
+  const targets = computeTargetsFromLabReport({
+    totalCholesterol: 230,
+    ldl: 145,
+    hdl: 50,
+    triglycerides: 130,
+    glucose: 92,
+    hba1c: null,
+    vitaminD: 22,
+  });
+  // targets: maxSaturatedFatG=13, maxSugarG=25, minFiberG=30, minVitaminDMcg=20
+
+  const meals: MealLog[] = [
+    // Fuera de la ventana (debe ignorarse)
+    makeTestMeal(1, '2026-12-20', { calories: 999, saturatedFatG: 50 }),
+    // Día 1 dentro de la ventana: 2026-12-21 (cumple todo)
+    makeTestMeal(2, '2026-12-21', {
+      calories: 600,
+      saturatedFatG: 4,
+      addedSugarG: 5,
+      sugarG: 12,
+      fiberG: 18,
+      vitaminDMcg: 12,
+    }),
+    makeTestMeal(3, '2026-12-21', {
+      calories: 800,
+      saturatedFatG: 6,
+      addedSugarG: 5,
+      sugarG: 10,
+      fiberG: 14,
+      vitaminDMcg: 10,
+    }),
+    // Día 2 registrado: 2026-12-27 (excede saturadas y azúcar, cumple fibra, no vit D)
+    makeTestMeal(4, '2026-12-27', {
+      calories: 1800,
+      saturatedFatG: 20,
+      addedSugarG: 30,
+      sugarG: 35,
+      fiberG: 30,
+      vitaminDMcg: 8,
+    }),
+  ];
+
+  const summary = computeWeeklySummary({
+    endDateKey: '2026-12-27',
+    meals,
+    targets,
+  });
+
+  assert.equal(summary.startDate, '2026-12-21');
+  assert.equal(summary.endDate, '2026-12-27');
+  assert.equal(summary.days.length, 7);
+  assert.equal(summary.days[0].dateKey, '2026-12-21');
+  assert.equal(summary.days[6].dateKey, '2026-12-27');
+  assert.equal(summary.loggedDaysCount, 2);
+  assert.equal(summary.totalMeals, 3);
+
+  // Promedios sobre 2 días registrados:
+  // calories: (1400 + 1800) / 2 = 1600
+  // saturatedFatG: (10 + 20) / 2 = 15
+  // addedSugarG: (10 + 30) / 2 = 20
+  // fiberG: (32 + 30) / 2 = 31
+  // vitaminDMcg: (22 + 8) / 2 = 15
+  assert.equal(summary.averages.calories, 1600);
+  assert.equal(summary.averages.saturatedFatG, 15);
+  assert.equal(summary.averages.addedSugarG, 20);
+  assert.equal(summary.averages.fiberG, 31);
+  assert.equal(summary.averages.vitaminDMcg, 15);
+
+  // Cumplimiento por día
+  assert.equal(summary.days[0].withinSatFatLimit, true);
+  assert.equal(summary.days[0].withinSugarLimit, true);
+  assert.equal(summary.days[0].metFiberTarget, true);
+  assert.equal(summary.days[0].metVitDTarget, true);
+
+  assert.equal(summary.days[6].withinSatFatLimit, false);
+  assert.equal(summary.days[6].withinSugarLimit, false);
+  assert.equal(summary.days[6].metFiberTarget, true);
+  assert.equal(summary.days[6].metVitDTarget, false);
+
+  // Día sin comidas no cuenta como cumplido
+  assert.equal(summary.days[2].mealCount, 0);
+  assert.equal(summary.days[2].withinSatFatLimit, false);
+
+  assert.equal(summary.compliance.satFatDaysOk, 1);
+  assert.equal(summary.compliance.sugarDaysOk, 1);
+  assert.equal(summary.compliance.fiberDaysOk, 2);
+  assert.equal(summary.compliance.vitDDaysOk, 1);
+
+  assert.ok(summary.highlights.length >= 2 && summary.highlights.length <= 4);
+});
+
+test('computeWeeklySummary maneja una semana vacía sin comidas', () => {
+  const targets = computeTargetsFromLabReport(null);
+  const summary = computeWeeklySummary({
+    endDateKey: '2026-12-27',
+    meals: [],
+    targets,
+  });
+
+  assert.equal(summary.days.length, 7);
+  assert.equal(summary.loggedDaysCount, 0);
+  assert.equal(summary.totalMeals, 0);
+  assert.equal(summary.averages.calories, 0);
+  assert.equal(summary.averages.saturatedFatG, 0);
+  assert.equal(summary.compliance.satFatDaysOk, 0);
+  assert.equal(summary.compliance.sugarDaysOk, 0);
+  assert.equal(summary.compliance.fiberDaysOk, 0);
+  assert.equal(summary.compliance.vitDDaysOk, 0);
+  assert.ok(summary.highlights.length >= 2 && summary.highlights.length <= 4);
+});
+
+test('buildLabsPdfHtml escapa HTML, incluye perfil con IMC, objetivos y múltiples analíticas con marcadores extra', () => {
+  const profile = { weightKg: 76, heightCm: 176, sex: 'male' as const, age: 40 };
+  const reports: LabReport[] = [
+    {
+      id: 2,
+      reportDate: '2026-12-15',
+      totalCholesterol: 218,
+      ldl: 138,
+      hdl: 52,
+      triglycerides: 118,
+      glucose: 91,
+      hba1c: 5.4,
+      vitaminD: 26,
+      extraMarkers: [
+        {
+          name: 'Ferritina <test>',
+          value: 18,
+          unit: 'ng/mL & Co',
+          status: 'low',
+          dietaryNote: 'Tomar con "vitamina C" & \'legumbres\'',
+        },
+      ],
+      notes: '<script>alert("xss")</script> Control anual & revisión',
+      createdAt: '2026-12-15T10:00:00Z',
+    },
+    {
+      id: 1,
+      reportDate: '2026-06-10',
+      totalCholesterol: 242,
+      ldl: 162,
+      hdl: 44,
+      triglycerides: 145,
+      glucose: 96,
+      hba1c: null,
+      vitaminD: 17,
+      extraMarkers: [],
+      notes: 'Primera analítica',
+      createdAt: '2026-06-10T10:00:00Z',
+    },
+  ];
+  const targets = {
+    ...computeTargetsFromLabReport(reports[0], profile),
+    rationale: ['Regla <especial> & "prioritaria"'],
+  };
+
+  const html = buildLabsPdfHtml({
+    reports,
+    targets,
+    userProfile: profile,
+    generatedAt: '2026-12-27',
+  });
+
+  // Escapado HTML estricto
+  assert.equal(html.includes('<script>'), false);
+  assert.ok(html.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'));
+  assert.ok(html.includes('Ferritina &lt;test&gt;'));
+  assert.ok(html.includes('ng/mL &amp; Co'));
+  assert.ok(html.includes('Tomar con &quot;vitamina C&quot; &amp; &#39;legumbres&#39;'));
+  assert.ok(html.includes('Regla &lt;especial&gt; &amp; &quot;prioritaria&quot;'));
+
+  // Perfil físico e IMC
+  assert.ok(html.includes('76 kg'));
+  assert.ok(html.includes('176 cm'));
+  assert.ok(html.includes('Hombre'));
+  assert.ok(html.includes('40 años'));
+  assert.ok(html.includes('24.5 (Normopeso)'));
+
+  // Objetivos diarios
+  assert.ok(html.includes(`${targets.targetCalories} kcal`));
+  assert.ok(html.includes(`${targets.maxSaturatedFatG} g`));
+  assert.ok(html.includes(`${targets.minFiberG} g`));
+
+  // Múltiples informes y marcadores extra
+  assert.ok(html.includes('2026-12-15'));
+  assert.ok(html.includes('2026-06-10'));
+  assert.ok(html.includes('Primera analítica'));
+  assert.ok(html.includes('Marcadores adicionales'));
+  assert.ok(html.includes('2026-12-27'));
 });
