@@ -46,6 +46,19 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="weekly"
+        options={{
+          title: 'Resumen',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="bar-chart-outline"
+              size={size}
+              color={typeof color === 'string' ? color : palette.textMuted}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="scan"
         options={{
           title: 'Escanear',
