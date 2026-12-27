@@ -1,4 +1,5 @@
 import type { BiologicalSex, DailyTargets, LabReport, UserProfile } from '../types/models';
+import { toDateKey } from './dates';
 import { classifyBiomarker, computeBmi, type BiomarkerStatus } from './targetsEngine';
 
 function escapeHtml(raw: string): string {
@@ -43,7 +44,7 @@ export function buildLabsPdfHtml(params: {
   generatedAt?: string;
 }): string {
   const { reports, targets, userProfile, generatedAt } = params;
-  const generatedLabel = escapeHtml(generatedAt ?? new Date().toISOString().slice(0, 10));
+  const generatedLabel = escapeHtml(generatedAt ?? toDateKey());
   const bmi = computeBmi(userProfile);
 
   const weightLabel = userProfile?.weightKg ? `${userProfile.weightKg} kg` : 'No indicado';
@@ -389,6 +390,33 @@ export function buildLabsPdfHtml(params: {
 </html>`;
 }
 
+const trackedPdfUris = new Set<string>();
+let clearGeneration = 0;
+
+async function deleteTempPdfUri(uri: string): Promise<void> {
+  try {
+    const { File } = await import('expo-file-system');
+    const file = new File(uri);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // El fichero ya puede haber sido eliminado por el sistema operativo
+  } finally {
+    trackedPdfUris.delete(uri);
+  }
+}
+
+/**
+ * Elimina cualquier PDF temporal de analíticas que siga en caché y cancela
+ * la compartición de exportaciones en curso (coordinado con «Borrar datos locales»).
+ */
+export async function cleanupExportedLabPdfs(): Promise<void> {
+  clearGeneration += 1;
+  const uris = Array.from(trackedPdfUris);
+  await Promise.all(uris.map((uri) => deleteTempPdfUri(uri)));
+}
+
 export async function exportLabsToPdf(params: {
   reports: LabReport[];
   targets: DailyTargets;
@@ -397,16 +425,27 @@ export async function exportLabsToPdf(params: {
   const html = buildLabsPdfHtml(params);
   const Print = await import('expo-print');
   const Sharing = await import('expo-sharing');
+  const exportGen = clearGeneration;
 
   const { uri } = await Print.printToFileAsync({ html });
-  const available = await Sharing.isAvailableAsync();
-  if (available) {
-    await Sharing.shareAsync(uri, {
-      UTI: '.pdf',
-      mimeType: 'application/pdf',
-      dialogTitle: 'Exportar analíticas FeedMe',
-    });
-  }
+  trackedPdfUris.add(uri);
 
-  return { uri, shared: available };
+  let shared = false;
+  try {
+    if (clearGeneration !== exportGen) {
+      throw new Error('Exportación cancelada porque se borraron los datos locales.');
+    }
+    const available = await Sharing.isAvailableAsync();
+    if (available && clearGeneration === exportGen) {
+      await Sharing.shareAsync(uri, {
+        UTI: '.pdf',
+        mimeType: 'application/pdf',
+        dialogTitle: 'Exportar analíticas FeedMe',
+      });
+      shared = true;
+    }
+    return { uri, shared };
+  } finally {
+    await deleteTempPdfUri(uri);
+  }
 }

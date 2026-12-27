@@ -106,7 +106,7 @@ function evaluateStatus(
   mealCount: number
 ): BarStatus {
   if (mealCount === 0) return 'empty';
-  if (target <= 0) return 'good';
+  if (mode === 'min' && target <= 0) return 'good';
   if (mode === 'max') {
     if (value <= target * 0.85) return 'good';
     if (value <= target) return 'close';

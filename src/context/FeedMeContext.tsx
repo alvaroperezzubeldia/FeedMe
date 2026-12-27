@@ -20,6 +20,7 @@ import {
   updateSavedFood,
 } from '@/src/db/repository';
 import { toDateKey } from '@/src/domain/dates';
+import { cleanupExportedLabPdfs } from '@/src/domain/labPdfExport';
 import {
   computeProteinTarget,
   computeTargetsFromLabReport,
@@ -324,7 +325,7 @@ export function FeedMeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetAllData = useCallback(async () => {
-    await clearAllUserData();
+    await Promise.all([clearAllUserData(), cleanupExportedLabPdfs()]);
     setUserProfile(EMPTY_USER_PROFILE);
     setLabReports([]);
     setTargets(DEFAULT_TARGETS);

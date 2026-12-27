@@ -39,8 +39,8 @@ export default function WeeklySummaryScreen() {
   const { palette } = useAppTheme();
   const { ready, targets, todayTotals, mealsForSelectedDate } = useFeedMe();
 
-  const today = toDateKey();
-  const [endDateKey, setEndDateKey] = useState<string>(today);
+  const [today, setToday] = useState<string>(() => toDateKey());
+  const [endDateKey, setEndDateKey] = useState<string>(() => toDateKey());
   const [meals, setMeals] = useState<MealLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -51,6 +51,7 @@ export default function WeeklySummaryScreen() {
 
   const loadRange = useCallback(async () => {
     const reqId = ++requestIdRef.current;
+    setLoading(true);
     setLoadError(null);
     try {
       const rows = await listMealsByDateRange(startDateKey, endDateKey);
@@ -77,9 +78,17 @@ export default function WeeklySummaryScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      const currentToday = toDateKey();
+      if (currentToday !== today) {
+        setToday(currentToday);
+        if (endDateKey >= today) {
+          setEndDateKey(currentToday);
+          return;
+        }
+      }
       if (!ready) return;
       void loadRange();
-    }, [ready, loadRange])
+    }, [ready, loadRange, today, endDateKey])
   );
 
   const summary: WeeklySummary = useMemo(
@@ -176,7 +185,7 @@ export default function WeeklySummaryScreen() {
         </Card>
       )}
 
-      {loading && summary.totalMeals === 0 ? (
+      {loading ? (
         <Card style={styles.centerCard}>
           <ActivityIndicator size="small" color={palette.primary} />
           <Text style={[styles.loadingText, { color: palette.textSecondary }]}>
